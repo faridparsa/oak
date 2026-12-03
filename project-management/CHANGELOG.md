@@ -16,6 +16,13 @@ Meaningful changes only. Keep entries chronological; do not rewrite old history.
 
 ### Fixed
 - Added `layoutContainerChildrenForWidth()` in `src/core/state.js` and invoked it from `syncAllPagesFromView()` and `syncAddAcornToOtherViews()` so nested Container Acorns and 1:1 Leaf Acorns recursively stack/clamp on narrowing and scale proportionally on widening without clipping/overflow across `VIEW`s and `PREVIEW` (`17/17` tests passing).
+- Fixed Container `FOCUS` mode `VIEW` switching by pushing `viewSyncId || id` onto `focusStack` in `src/ui/canvasStage.js` so `getScopeAcorn()` resolves the corresponding Container Acorn across `Mobile`, `Normal`, `Wide`, and `Extra Wide`.
+
+### Changed
+- Polished `#tool-dock` (`src/index.html`, `src/main.js`): removed top `+Acorn` button (kept `+ Acorn` in `Acorns` panel header) and replaced Select (`▶`) and Media (`🖼`) icons with monochrome SVGs.
+- Renamed left panel tabs to `Acorns | Saved Acorns | History`, added monochrome SVG type/visibility/lock icons, and added double-click inline Acorn renaming (`src/ui/leftPanel.js`).
+- Moved `#btn-preview` into top header next to `Sync` (enabled on `PAGE`, disabled in Container `FOCUS`), added `Normal → Sync → Adjust` workflow cue near `VIEW` pills, and added `#sync-confirm-modal` warning before executing `Sync` or `Sync current view` (`src/ui/modals.js`, `src/main.js`).
+- Added cross-`VIEW` non-layout property sync (`syncNonLayoutToOtherViews`, `updateAcornProp`, `updateHtmlProp`, `renameAcorn` in `src/core/state.js`) across Inspector and canvas inline text editing while keeping `x`, `y`, `width`, `height`, `rotation`, `visible` independent per `VIEW` (`19/19` tests passing).
 
 ## 2026-11-18
 

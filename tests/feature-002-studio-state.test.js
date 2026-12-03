@@ -86,11 +86,29 @@ test("history records and jumps undo/redo states cleanly", () => {
   assert.equal(studio.getLayers().length, 1);
 });
 
-test("studio shell HTML omits Quiet Q&A and deferred tools, and keeps Ruler OFF by default", () => {
+test("studio shell HTML matches v1.0 UI polish, omits Quiet Q&A and deferred tools, and keeps Ruler OFF", () => {
   const html = fs.readFileSync(path.resolve("src/index.html"), "utf8");
-  assert.ok(html.includes('id="tool-add-acorn"'));
+  assert.equal(html.includes('id="tool-add-acorn"'), false);
+  assert.ok(html.includes('id="btn-panel-add-acorn"'));
   assert.ok(html.includes('id="btn-ruler" class="btn"'));
   assert.equal(html.includes('id="btn-ruler" class="btn active"'), false);
+
+  // Left panel tab labels: Acorns | Saved Acorns | History
+  assert.ok(html.includes('data-left-tab="layers">Acorns</button>'));
+  assert.ok(html.includes('data-left-tab="components">Saved Acorns</button>'));
+  assert.ok(html.includes('data-left-tab="history">History</button>'));
+
+  // Header preview button, workflow cue, and sync confirmation modal
+  assert.ok(html.includes('id="btn-preview"'));
+  assert.ok(html.includes('class="vp-hint-cue"'));
+  assert.ok(html.includes('id="sync-confirm-modal"'));
+  assert.ok(html.includes('id="btn-sync-confirm"'));
+
+  // Monochrome SVG icons for Select and Media dock tools
+  const selectBlock = html.slice(html.indexOf('id="tool-select"'), html.indexOf('id="tool-pan"'));
+  assert.ok(selectBlock.includes("<svg"));
+  const mediaBlock = html.slice(html.indexOf('data-flyout="fly-photos"'), html.indexOf('id="fly-photos"'));
+  assert.ok(mediaBlock.includes("<svg"));
 
   // No Quiet Q&A
   assert.equal(html.includes("Quiet Suggestions"), false);

@@ -260,6 +260,13 @@ export function inferAcornResponsiveRule(layer, page) {
   return { samples, visRule, widthRule, anchorRule, aspectLocked, css: cssParts.join(" ") };
 }
 
+const NON_LAYOUT_ACORN_KEYS = new Set(["name", "opacity", "linkTo"]);
+const NON_LAYOUT_HTML_KEYS = new Set([
+  "name", "text", "placeholder", "fontSize", "fontWeight", "color",
+  "fill", "stroke", "radius", "opacity", "src", "brightness",
+  "contrast", "saturate", "shadow", "linkTo", "columns", "rows"
+]);
+
 /**
  * Create a self-contained StudioState controller managing project tree, selection, history,
  * multi-view sync, components, and auto-save notifications.
@@ -424,6 +431,91 @@ export function createStudioState(initialProject = null, onChange = null) {
       tgtParent.children = tgtParent.children || [];
       tgtParent.children.push(clone);
     }
+  }
+
+  function syncNonLayoutToOtherViews(sourceAcorn) {
+    const page = getCurrentPageAcorn();
+    if (!page || !sourceAcorn || !sourceAcorn.viewSyncId) return false;
+
+    const findByViewSyncId = (list, vsId) => {
+      for (const item of list || []) {
+        if (item.viewSyncId === vsId) return item;
+        if (Array.isArray(item.children) && item.children.length > 0) {
+          const found = findByViewSyncId(item.children, vsId);
+          if (found) return found;
+        }
+      }
+      return null;
+    };
+
+    const srcLeaf = getLeafHtmlChild(sourceAcorn);
+    let syncedCount = 0;
+
+    for (const vk of VP_ORDER) {
+      if (vk === state.currentViewport) continue;
+      const view = getViewAcorn(page, vk);
+      if (!view) continue;
+      const match = findByViewSyncId(view.children, sourceAcorn.viewSyncId);
+      if (!match) continue;
+
+      for (const key of NON_LAYOUT_ACORN_KEYS) {
+        if (sourceAcorn[key] !== undefined) {
+          match[key] = structuredClone(sourceAcorn[key]);
+        } else {
+          delete match[key];
+        }
+      }
+
+      const tgtLeaf = getLeafHtmlChild(match);
+      const srcHtml = srcLeaf || (!isLeafAcorn(sourceAcorn) && sourceAcorn.type !== "group" ? sourceAcorn : null);
+      const tgtHtml = tgtLeaf || (!isLeafAcorn(match) && match.type !== "group" ? match : null);
+      if (srcHtml && tgtHtml) {
+        for (const key of NON_LAYOUT_HTML_KEYS) {
+          if (srcHtml[key] !== undefined) {
+            tgtHtml[key] = structuredClone(srcHtml[key]);
+          } else {
+            delete tgtHtml[key];
+          }
+        }
+      }
+      syncedCount += 1;
+    }
+
+    return syncedCount > 0;
+  }
+
+  function updateAcornProp(acorn, key, value) {
+    if (!acorn) return false;
+    setAcornBox(acorn, { [key]: value });
+    if (NON_LAYOUT_ACORN_KEYS.has(key)) {
+      syncNonLayoutToOtherViews(acorn);
+    }
+    if (acorn.syncId) syncComponentInstances(acorn);
+    notify("prop");
+    return true;
+  }
+
+  function updateHtmlProp(acorn, key, value) {
+    if (!acorn) return false;
+    const htmlTarget = getLeafHtmlChild(acorn) || acorn;
+    htmlTarget[key] = value;
+    if (NON_LAYOUT_HTML_KEYS.has(key)) {
+      syncNonLayoutToOtherViews(acorn);
+    }
+    if (acorn.syncId) syncComponentInstances(acorn);
+    notify("html-prop");
+    return true;
+  }
+
+  function renameAcorn(id, newName) {
+    const l = findLayerById(id);
+    const trimmed = String(newName || "").trim();
+    if (!l || !trimmed || l.name === trimmed) return false;
+    l.name = trimmed;
+    syncNonLayoutToOtherViews(l);
+    if (l.syncId) syncComponentInstances(l);
+    recordHistory(`Renamed ${trimmed}`);
+    return true;
   }
 
   function syncDeleteAcornAcrossViews(removedList) {
@@ -978,6 +1070,10 @@ export function createStudioState(initialProject = null, onChange = null) {
     duplicateSelected,
     deleteSelected,
     syncAllPagesFromView,
+    syncNonLayoutToOtherViews,
+    updateAcornProp,
+    updateHtmlProp,
+    renameAcorn,
     syncComponentInstances,
     syncAllActiveComponents,
     createPageAcorn,

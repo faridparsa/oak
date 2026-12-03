@@ -15,8 +15,10 @@ import { renderLeftPanel, renderComponentList } from "./ui/leftPanel.js";
 import {
   closeExportModal,
   closeResponsiveMapModal,
+  closeSyncConfirmModal,
   openExportModal,
-  openResponsiveMapModal
+  openResponsiveMapModal,
+  openSyncConfirmModal
 } from "./ui/modals.js";
 
 const autosaveBadge = document.getElementById("autosave-badge");
@@ -259,10 +261,9 @@ function wireControls() {
     setViewport(VP_ORDER[(idx - 1 + VP_ORDER.length) % VP_ORDER.length], -1);
   };
 
-  // Sync buttons
+  // Sync buttons (with confirmation modal)
   document.getElementById("btn-sync-normal").onclick = () => {
-    studio.syncAllPagesFromView("normal");
-    renderAll();
+    openSyncConfirmModal(studio, "normal", renderAll);
   };
   document.getElementById("btn-sync-menu-toggle").onclick = (e) => {
     e.stopPropagation();
@@ -270,9 +271,12 @@ function wireControls() {
     m.style.display = m.style.display === "block" ? "none" : "block";
   };
   document.getElementById("btn-sync-current").onclick = () => {
-    studio.syncAllPagesFromView(studio.state.currentViewport);
     closeFlyouts();
-    renderAll();
+    openSyncConfirmModal(studio, studio.state.currentViewport, renderAll);
+  };
+  document.getElementById("btn-sync-cancel").onclick = closeSyncConfirmModal;
+  document.getElementById("sync-confirm-modal").onclick = (e) => {
+    if (e.target.id === "sync-confirm-modal") closeSyncConfirmModal();
   };
 
   // Grid / Snap / Ruler / Modals
@@ -329,7 +333,6 @@ function wireControls() {
   };
 
   // Left dock tools & flyouts
-  document.getElementById("tool-add-acorn").onclick = () => startAddElementOrAcorn(null);
   document.getElementById("tool-select").onclick = () => setTool("select");
   document.getElementById("tool-pan").onclick = () => setTool("pan");
 
@@ -449,9 +452,12 @@ function wireControls() {
       return;
     }
 
-    if (e.key === "Escape" && studio.state.activeTool === "add-acorn") {
-      studio.state.pendingElementType = null;
-      setTool("select");
+    if (e.key === "Escape") {
+      closeSyncConfirmModal();
+      if (studio.state.activeTool === "add-acorn") {
+        studio.state.pendingElementType = null;
+        setTool("select");
+      }
       return;
     }
     if (e.key.toLowerCase() === "v" && !e.metaKey && !e.ctrlKey) { setTool("select"); return; }

@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { VP_ORDER } from "../src/core/constants.js";
-import { getLeafHtmlChild, getViewAcorn, isLeafAcorn, validateOakProject } from "../src/core/schema.js";
+import { getLeafHtmlChild, getScopeAcorn, getViewAcorn, isLeafAcorn, validateOakProject } from "../src/core/schema.js";
 import { createStudioState } from "../src/core/state.js";
 import { buildPreviewTabHtml } from "../src/compiler/previewBuilder.js";
 import { compileProjectToStaticFiles } from "../src/compiler/staticExporter.js";
@@ -227,4 +227,78 @@ test("Container Acorn children resize and reflow recursively across MOBILE and E
   }
 
   assert.equal(validateOakProject(studio.state.project).valid, true);
+});
+
+test("non-layout properties sync across all 4 VIEWs while size, position, rotation, and visibility stay independent", () => {
+  const studio = createStudioState();
+  const home = studio.state.pages[0];
+  const btnAcorn = studio.addHtmlElementAcorn("button", { x: 100, y: 80, width: 180, height: 48, isClick: false });
+  const about = studio.createPageAcorn("About");
+  studio.state.focusStack = [home.id];
+
+  // Give mobile view a custom layout/visibility so we verify it is NOT overwritten
+  const mobBtn = getViewAcorn(home, "mobile").children.find(c => c.viewSyncId === btnAcorn.viewSyncId);
+  mobBtn.x = 24;
+  mobBtn.y = 220;
+  mobBtn.width = 340;
+  mobBtn.height = 56;
+  mobBtn.rotation = 5;
+  mobBtn.visible = false;
+
+  // Edit non-layout properties in Normal VIEW
+  studio.renameAcorn(btnAcorn.id, "Primary CTA");
+  studio.updateAcornProp(btnAcorn, "opacity", 0.85);
+  studio.updateAcornProp(btnAcorn, "linkTo", about.id);
+  studio.updateHtmlProp(btnAcorn, "text", "Explore Now");
+  studio.updateHtmlProp(btnAcorn, "color", "#f8fafc");
+  studio.updateHtmlProp(btnAcorn, "fill", "#10b981");
+  studio.updateHtmlProp(btnAcorn, "fontSize", 18);
+
+  for (const vk of VP_ORDER) {
+    const match = getViewAcorn(home, vk).children.find(c => c.viewSyncId === btnAcorn.viewSyncId);
+    assert.ok(match);
+    assert.equal(match.name, "Primary CTA");
+    assert.equal(match.opacity, 0.85);
+    assert.equal(match.linkTo, about.id);
+    const child = getLeafHtmlChild(match);
+    assert.equal(child.text, "Explore Now");
+    assert.equal(child.color, "#f8fafc");
+    assert.equal(child.fill, "#10b981");
+    assert.equal(child.fontSize, 18);
+  }
+
+  // Mobile layout & visibility remained independent
+  assert.equal(mobBtn.x, 24);
+  assert.equal(mobBtn.y, 220);
+  assert.equal(mobBtn.width, 340);
+  assert.equal(mobBtn.height, 56);
+  assert.equal(mobBtn.rotation, 5);
+  assert.equal(mobBtn.visible, false);
+});
+
+test("FOCUS mode resolves matching Container Acorn across all 4 VIEWs via viewSyncId", () => {
+  const studio = createStudioState();
+  const home = studio.state.pages[0];
+  const container = studio.addBlankContainerAcorn(80, 64, 480, 240);
+  assert.ok(container.viewSyncId);
+
+  // Enter FOCUS mode using viewSyncId (matching focusSelectedAcorn behavior)
+  studio.state.focusStack.push(container.viewSyncId);
+
+  // Add a child inside the focused Container Acorn in Normal VIEW
+  const child = studio.addHtmlElementAcorn("heading", { x: 16, y: 16, width: 200, height: 40, isClick: false });
+  assert.ok(child);
+
+  for (const vk of VP_ORDER) {
+    studio.state.currentViewport = vk;
+    const scope = studio.getCurrentScopeAcorn();
+    const directScope = getScopeAcorn(studio.state.root, studio.state.focusStack, vk);
+    assert.ok(scope, `Expected scope Acorn in ${vk} VIEW`);
+    assert.equal(scope.id, directScope.id);
+    assert.equal(scope.viewSyncId, container.viewSyncId);
+    assert.equal(scope.children.length, 1);
+    const expectedViewContainer = getViewAcorn(home, vk).children.find(c => c.viewSyncId === container.viewSyncId);
+    assert.equal(scope.width, expectedViewContainer.width);
+    assert.equal(scope.height, expectedViewContainer.height);
+  }
 });

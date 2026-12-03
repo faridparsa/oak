@@ -57,3 +57,38 @@ export function openExportModal(studio) {
 export function closeExportModal() {
   document.getElementById("export-modal")?.classList.remove("open");
 }
+
+export function openSyncConfirmModal(studio, sourceViewKey, onConfirm) {
+  const modal = document.getElementById("sync-confirm-modal");
+  const titleEl = document.getElementById("sync-confirm-title");
+  const bodyEl = document.getElementById("sync-confirm-body");
+  const confirmBtn = document.getElementById("btn-sync-confirm");
+  if (!modal || !bodyEl || !confirmBtn) return;
+
+  const isNormal = sourceViewKey === "normal";
+  const viewLabel = sourceViewKey === "xwide"
+    ? "Extra Wide"
+    : sourceViewKey.charAt(0).toUpperCase() + sourceViewKey.slice(1);
+
+  if (titleEl) {
+    titleEl.textContent = isNormal ? "Confirm Sync (from Normal VIEW)" : `Confirm Sync current view (from ${viewLabel})`;
+  }
+  bodyEl.innerHTML = `
+    <p style="margin:0;"><strong>1. Sync:</strong> Arranges all VIEWs across all PAGEs based on <strong>Normal</strong> VIEW.</p>
+    <p style="margin:0;"><strong>2. Sync current view:</strong> Arranges all VIEWs across all PAGEs based on the currently selected VIEW (<strong>${escapeHtml(viewLabel)}</strong>).</p>
+    <div class="sync-confirm-warn">
+      <strong>Warning:</strong> Proceeding will overwrite and lose any custom layout, position, and size changes previously made in the other VIEWs.
+    </div>
+  `;
+
+  confirmBtn.onclick = () => {
+    closeSyncConfirmModal();
+    studio.syncAllPagesFromView(sourceViewKey);
+    if (onConfirm) onConfirm();
+  };
+  modal.classList.add("open");
+}
+
+export function closeSyncConfirmModal() {
+  document.getElementById("sync-confirm-modal")?.classList.remove("open");
+}

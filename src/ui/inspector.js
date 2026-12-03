@@ -181,15 +181,11 @@ export function renderInspector(studio, layer, onRender) {
   `;
 
   const updateProp = (key, val, skipSelf = false) => {
-    setAcornBox(layer, { [key]: val });
-    if (layer.syncId) studio.syncComponentInstances(layer);
-    studio.notify("prop");
+    studio.updateAcornProp(layer, key, val);
     onRender({ skipInspector: skipSelf });
   };
   const updateHtmlProp = (key, val, skipSelf = false) => {
-    htmlTarget[key] = val;
-    if (layer.syncId) studio.syncComponentInstances(layer);
-    studio.notify("html-prop");
+    studio.updateHtmlProp(layer, key, val);
     onRender({ skipInspector: skipSelf });
   };
 
@@ -239,8 +235,7 @@ export function renderInspector(studio, layer, onRender) {
   }
 
   box.querySelector("#insp-link-to").onchange = (e) => {
-    layer.linkTo = e.target.value || "";
-    if (layer.syncId) studio.syncComponentInstances(layer);
+    studio.updateAcornProp(layer, "linkTo", e.target.value || "");
     studio.recordHistory(`Linked ${layer.name}`);
     onRender();
   };

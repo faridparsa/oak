@@ -71,9 +71,21 @@ header {
   padding: 4px 9px; border-radius: 6px; font-size: 11px; font-weight: 500; cursor: pointer;
 }
 .btn:hover { background: #36363e; border-color: var(--border-light); }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .btn.active { background: var(--accent-soft); border-color: var(--accent); color: #93c5fd; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.primary:hover { background: #2563eb; }
+
+.vp-hint-cue {
+  font-size: 10px;
+  color: var(--text-dim);
+  background: var(--bg-app);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+  cursor: help;
+}
 
 .context-bar {
   height: 34px; background: #1b1b20; border-bottom: 1px solid var(--border);
@@ -169,6 +181,15 @@ header {
 .layer-drag-handle { color: var(--text-dim); cursor: grab; font-size: 11px; padding: 0 2px; user-select: none; }
 .layer-order-btns { display: flex; align-items: center; gap: 1px; }
 .layer-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.layer-type-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text-muted); flex-shrink: 0;
+}
+.layer-rename-input {
+  flex: 1; min-width: 0; background: var(--bg-app); color: var(--text);
+  border: 1px solid var(--accent); border-radius: 4px; padding: 1px 5px;
+  font-size: 11.5px; font-family: inherit; outline: none;
+}
 .layer-toggle-btn {
   background: none; border: none; color: var(--text-muted); cursor: pointer;
   padding: 1px 3px; font-size: 10px; border-radius: 3px; line-height: 1;
@@ -177,6 +198,7 @@ header {
 .layer-icon-btn {
   background: none; border: none; color: var(--text-dim); cursor: pointer;
   padding: 2px; font-size: 11px; border-radius: 4px;
+  display: inline-flex; align-items: center; justify-content: center;
 }
 .layer-icon-btn:hover { color: var(--text); background: rgba(255,255,255,0.08); }
 
@@ -465,4 +487,16 @@ header {
 .modal pre {
   background: var(--bg-app); color: #e4e4e7; padding: 12px; border-radius: 8px;
   border: 1px solid var(--border); font-size: 11px; overflow: auto; max-height: 360px;
+}
+.sync-confirm-body {
+  display: flex; flex-direction: column; gap: 8px;
+  font-size: 12px; color: var(--text-muted); line-height: 1.45;
+}
+.sync-confirm-warn {
+  background: rgba(234, 179, 8, 0.12);
+  border: 1px solid rgba(234, 179, 8, 0.45);
+  color: #fde68a;
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 11.5px;
 }

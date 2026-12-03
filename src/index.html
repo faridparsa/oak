@@ -26,6 +26,7 @@
         <button class="tm-pill" id="pill-wide" data-vp="wide">Wide</button>
         <button class="tm-pill" id="pill-xwide" data-vp="xwide">Extra Wide</button>
       </div>
+      <span class="vp-hint-cue" title="Recommended workflow: 1) Finish Normal view first, 2) Click Sync, 3) Fine-tune Mobile, Wide &amp; Extra Wide">Normal &rarr; Sync &rarr; Adjust</span>
       <div style="position:relative;display:inline-flex;" id="sync-dropdown-wrap">
         <button class="btn" id="btn-sync-normal" title="Arrange all Acorns in all PAGES across all VIEWS based on NORMAL VIEW" style="background:#2563eb;border-color:#3b82f6;color:#fff;font-size:10.5px;padding:3px 8px;border-radius:6px 0 0 6px;">Sync</button>
         <button class="btn" id="btn-sync-menu-toggle" title="More sync options" style="background:#1d4ed8;border-color:#3b82f6;border-left:1px solid rgba(255,255,255,0.25);color:#fff;font-size:10px;padding:3px 6px;border-radius:0 6px 6px 0;">&#9662;</button>
@@ -33,6 +34,7 @@
           <button class="btn" id="btn-sync-current" title="Arrange all Acorns in all PAGES based on currently selected VIEW" style="width:100%;text-align:left;background:#fef08a;border-color:#eab308;color:#713f12;font-size:11px;padding:5px 8px;">Sync current view</button>
         </div>
       </div>
+      <button class="btn" id="btn-preview" title="Open live page preview in a new tab" style="background:#059669;border-color:#10b981;color:#fff;">PREVIEW</button>
     </div>
 
     <div class="top-actions">
@@ -48,12 +50,13 @@
   <div class="context-bar" id="context-bar"></div>
 
   <div class="workspace">
-    <!-- 1. Left Tool Dock (+Acorn at top + all v1.0 HTML elements) -->
+    <!-- 1. Left Tool Dock (all v1.0 HTML elements) -->
     <nav class="tool-dock" id="tool-dock">
-      <button class="tool-btn" id="tool-add-acorn" title="Add Acorn (Click on PAGE for default, or drag a box)" style="font-size:10px;font-weight:700;color:#93c5fd;border:1px solid rgba(59,130,246,0.4);background:rgba(59,130,246,0.12);">+Acorn</button>
-      <div class="tool-sep"></div>
-
-      <button class="tool-btn active" id="tool-select" title="Move / Select (V) — Shift+Click for multi-select">&#9654;</button>
+      <button class="tool-btn active" id="tool-select" title="Move / Select (V) — Shift+Click for multi-select">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 3l14 9-6.5 1.8L9 20z"/>
+        </svg>
+      </button>
       <button class="tool-btn" id="tool-pan" title="Hand / Move Canvas (H)">&#9995;</button>
       <div class="tool-sep"></div>
 
@@ -82,7 +85,14 @@
 
       <!-- Media & Embeds Flyout -->
       <div class="tool-wrap">
-        <button class="tool-btn" data-flyout="fly-photos" title="Media (Image, Video, Audio, Iframe)">&#128444;<span class="tool-corner"></span></button>
+        <button class="tool-btn" data-flyout="fly-photos" title="Media (Image, Video, Audio, Iframe)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2"/>
+            <circle cx="8.5" cy="9.5" r="1.5"/>
+            <path d="M21 15l-5-5L5 20"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
         <div class="flyout" id="fly-photos">
           <button data-add-el="image">Image &lt;img&gt;</button>
           <button id="btn-upload-photo">Upload Photo...</button>
@@ -124,11 +134,11 @@
       </div>
     </nav>
 
-    <!-- 2. Left Layers, Components & History Panel -->
+    <!-- 2. Left Acorns, Saved Acorns & History Panel -->
     <aside class="panel">
       <div class="panel-tabs">
-        <button class="panel-tab active" id="tab-layers" data-left-tab="layers">Layers</button>
-        <button class="panel-tab" id="tab-components" data-left-tab="components">Components</button>
+        <button class="panel-tab active" id="tab-layers" data-left-tab="layers">Acorns</button>
+        <button class="panel-tab" id="tab-components" data-left-tab="components">Saved Acorns</button>
         <button class="panel-tab" id="tab-history" data-left-tab="history">History</button>
       </div>
 
@@ -170,7 +180,6 @@
         <button class="btn" id="btn-goback">&larr; GO BACK</button>
         <button class="btn primary" id="btn-focus" disabled>FOCUS &rarr;</button>
         <button class="btn" id="btn-sync-toggle" style="display:none;">Sync: ON</button>
-        <button class="btn" id="btn-preview" style="background:#059669;border-color:#10b981;color:#fff;">PREVIEW</button>
         <span id="overflow-alert-badge" class="overflow-alert-badge" style="display:none;" title="Some Acorns extend outside the viewing area"></span>
         <div class="schema-crumb" id="schema-crumb"></div>
       </div>
@@ -238,6 +247,20 @@
       <div id="map-summary" style="font-size:11.5px;color:var(--text-muted);"></div>
       <div id="map-table-wrap" style="overflow:auto;max-height:280px;border:1px solid var(--border);border-radius:8px;background:var(--bg-app);"></div>
       <pre id="map-css-code" style="margin:0;max-height:220px;"></pre>
+    </div>
+  </div>
+
+  <!-- Sync Confirmation Modal -->
+  <div class="modal-backdrop" id="sync-confirm-modal">
+    <div class="modal" style="width:480px;">
+      <div class="panel-header">
+        <h3 id="sync-confirm-title">Confirm Layout Sync</h3>
+      </div>
+      <div id="sync-confirm-body" class="sync-confirm-body"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button class="btn" id="btn-sync-cancel">Cancel</button>
+        <button class="btn primary" id="btn-sync-confirm">Confirm Sync</button>
+      </div>
     </div>
   </div>
 

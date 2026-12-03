@@ -32,6 +32,7 @@ export function renderFocusHud(studio, onRender) {
   const { state } = studio;
   const backBtn = document.getElementById("btn-goback");
   const focusBtn = document.getElementById("btn-focus");
+  const previewBtn = document.getElementById("btn-preview");
   const syncBtn = document.getElementById("btn-sync-toggle");
   const crumb = document.getElementById("schema-crumb");
   if (!backBtn || !focusBtn || !crumb) return;
@@ -39,6 +40,13 @@ export function renderFocusHud(studio, onRender) {
   backBtn.disabled = state.focusStack.length === 0;
   const selLayer = state.selectedIds.length === 1 ? studio.findLayerById(state.selectedIds[0]) : null;
   focusBtn.disabled = state.focusStack.length === 0 || !selLayer || selLayer.type !== "group" || isLeafAcorn(selLayer);
+  if (previewBtn) {
+    const inFocus = state.focusStack.length > 1;
+    previewBtn.disabled = inFocus;
+    previewBtn.title = inFocus
+      ? "Exit Container Focus (GO BACK) to preview full Page"
+      : "Open live page preview in a new tab";
+  }
 
   const sc = studio.getCurrentScopeAcorn();
   if (syncBtn) {
@@ -288,6 +296,8 @@ function startInlineEdit(studio, el, layer, onRender) {
       : el.textContent.trim();
     if (isPlaceholder) target.placeholder = val || target.placeholder;
     else target.text = val || target.text;
+    studio.syncNonLayoutToOtherViews(layer);
+    if (layer.syncId) studio.syncComponentInstances(layer);
     studio.syncAllActiveComponents();
     studio.recordHistory(`Edited ${layer.name}`);
     onRender();
@@ -317,7 +327,7 @@ export function focusSelectedAcorn(studio, onRender) {
     yPct: Math.min(92, Math.max(8, Math.round((((l.y || 0) + (l.height || 60) / 2) / ch) * 100)))
   };
   l.children = l.children || [];
-  state.focusStack.push(l.id);
+  state.focusStack.push(l.viewSyncId || l.id);
   state.selectedIds = [];
   onRender();
   triggerZoomAnim(studio, "acorn-focus-in");

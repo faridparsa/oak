@@ -6,8 +6,8 @@
 - **Current phase:** v1.0 Complete — Ready for interactive browser use or v1.5 planning
 - **Current focus:** All v1.0 features verified (`FEATURE-001`, `FEATURE-002`, `FEATURE-003`, `FEATURE-004`)
 - **Last updated:** 2026-12-03
-- **Last commit:** `e46175b` (FEATURE-001 — FEATURE-002/003/004 commit pending)
-- **Last test run:** `node --test tests/*.test.js && for f in src/**/*.js; do node --check "$f"; done` — PASS (16/16 tests passed, 0 failed; all JS syntax checks OK) on 2026-12-03
+- **Last commit:** `5eb55cd` (Container child sync fix commit next)
+- **Last test run:** `node --test tests/*.test.js && for f in src/**/*.js; do node --check "$f"; done` — PASS (17/17 tests passed, 0 failed; all JS syntax checks OK) on 2026-12-03
 
 ## Progress
 - [x] Initial folder and README structure created
@@ -33,7 +33,7 @@ _None._
 
 ## Session Handoff
 > Use `git log -n 5 --oneline` and `git diff --stat` for detailed file history; keep this section concise.
-- **Last outcome:** Implemented and verified `FEATURE-001` through `FEATURE-004` (`16/16` unit & integration tests passing).
-- **Test status:** `node --test tests/*.test.js` passed (16/16) and `node --check` passed on all `src/**/*.js` files on 2026-12-03.
+- **Last outcome:** Fixed recursive Container Acorn child resize/reflow during `VIEW` sync (`layoutContainerChildrenForWidth` in `src/core/state.js`) with regression test (`17/17` tests passing).
+- **Test status:** `node --test tests/*.test.js` passed (17/17) and `node --check` passed on all `src/**/*.js` files on 2026-12-03.
 - **Decisions:** Pure JS CRC-32 Store `.zip` writer (`src/compiler/zipWriter.js`) for offline zero-dependency static site downloads; Quiet Q&A and deferred v1.5 tools excluded from v1.0.
 - **Next action:** Launch via static server (`python3 -m http.server 8080` and open `/src/index.html`) for visual verification or start v1.5 backlog items when requested.

@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { VP_ORDER } from "../src/core/constants.js";
-import { getViewAcorn, validateOakProject } from "../src/core/schema.js";
+import { getLeafHtmlChild, getViewAcorn, isLeafAcorn, validateOakProject } from "../src/core/schema.js";
 import { createStudioState } from "../src/core/state.js";
 import { buildPreviewTabHtml } from "../src/compiler/previewBuilder.js";
 import { compileProjectToStaticFiles } from "../src/compiler/staticExporter.js";
@@ -135,4 +135,96 @@ test("live preview, static multi-page HTML/CSS compilation, and .zip packaging w
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("Container Acorn children resize and reflow recursively across MOBILE and EXTRA WIDE during VIEW sync", () => {
+  const studio = createStudioState();
+  const home = studio.state.pages[0];
+
+  // Build two side-by-side Leaf Acorns plus a nested sub-container inside an 800px Container in NORMAL VIEW
+  const leftLeaf = studio.addHtmlElementAcorn("heading", { x: 80, y: 100, width: 320, height: 48, isClick: false });
+  const rightLeaf = studio.addHtmlElementAcorn("button", { x: 440, y: 100, width: 320, height: 48, isClick: false });
+  const innerLeafA = studio.addHtmlElementAcorn("text", { x: 80, y: 180, width: 280, height: 40, isClick: false });
+  const innerLeafB = studio.addHtmlElementAcorn("text", { x: 400, y: 180, width: 280, height: 40, isClick: false });
+
+  studio.state.selectedIds = [innerLeafA.id, innerLeafB.id];
+  const nestedContainer = studio.groupSelected();
+  assert.ok(nestedContainer);
+
+  // Also add an outer-level leaf so outer container is 800px wide (x=80..880)
+  const wideLeaf = studio.addHtmlElementAcorn("shape", { x: 80, y: 240, width: 800, height: 40, isClick: false });
+  studio.state.selectedIds = [leftLeaf.id, rightLeaf.id, nestedContainer.id, wideLeaf.id];
+  const outerContainer = studio.groupSelected();
+  assert.ok(outerContainer);
+  assert.equal(outerContainer.width, 800);
+
+  // Verify syncAddAcornToOtherViews via duplicateSelected() also reflows container children
+  studio.state.selectedIds = [outerContainer.id];
+  const dup = studio.duplicateSelected();
+  assert.ok(dup);
+  const dupMobile = getViewAcorn(home, "mobile").children.find(c => c.viewSyncId === dup.viewSyncId);
+  assert.ok(dupMobile.width <= 358);
+  for (const ch of dupMobile.children) {
+    assert.ok(ch.x + ch.width <= dupMobile.width, `dupMobile child ${ch.name} exceeds container width`);
+  }
+
+  // Remove duplicate and run full Sync from NORMAL VIEW
+  studio.state.selectedIds = [dup.id];
+  studio.deleteSelected();
+  studio.syncAllPagesFromView("normal");
+
+  // 1. Check MOBILE (narrowing from 800px -> <= 358px)
+  const mobContainer = getViewAcorn(home, "mobile").children.find(c => c.viewSyncId === outerContainer.viewSyncId);
+  assert.ok(mobContainer);
+  assert.ok(mobContainer.width <= 358);
+
+  const mobSorted = [...mobContainer.children].sort((a, b) => a.y - b.y);
+  for (let i = 0; i < mobSorted.length; i++) {
+    const ch = mobSorted[i];
+    assert.equal(ch.x, 12);
+    assert.ok(ch.width <= mobContainer.width - 24, `Mobile child width ${ch.width} exceeds container inner width`);
+    assert.ok(ch.x + ch.width <= mobContainer.width);
+    if (i > 0) {
+      assert.ok(ch.y >= mobSorted[i - 1].y + mobSorted[i - 1].height, "Mobile children must stack vertically without overlap");
+    }
+    if (isLeafAcorn(ch)) {
+      const htmlChild = getLeafHtmlChild(ch);
+      assert.equal(htmlChild.x, 0);
+      assert.equal(htmlChild.y, 0);
+      assert.equal(htmlChild.width, ch.width);
+      assert.equal(htmlChild.height, ch.height);
+    } else {
+      // Nested Container Acorn also recursively reflowed and 1:1 Leaf synced
+      for (const grand of ch.children) {
+        assert.equal(grand.x, 12);
+        assert.ok(grand.width <= ch.width - 24);
+        assert.equal(getLeafHtmlChild(grand).width, grand.width);
+      }
+      assert.ok(ch.height >= Math.max(...ch.children.map(g => g.y + g.height)) + 12);
+    }
+  }
+  assert.ok(mobContainer.height >= Math.max(...mobSorted.map(c => c.y + c.height)) + 12);
+
+  // 2. Check EXTRA WIDE (widening from 800px -> 1200px, factor 1.5)
+  const xwContainer = getViewAcorn(home, "xwide").children.find(c => c.viewSyncId === outerContainer.viewSyncId);
+  assert.ok(xwContainer);
+  assert.equal(xwContainer.width, 1200);
+  const xwLeft = xwContainer.children.find(c => c.viewSyncId === leftLeaf.viewSyncId);
+  const xwRight = xwContainer.children.find(c => c.viewSyncId === rightLeaf.viewSyncId);
+  assert.equal(xwLeft.width, 480);
+  assert.equal(xwRight.x, 540); // 360 * 1.5
+  assert.equal(xwRight.width, 480);
+  assert.equal(getLeafHtmlChild(xwLeft).width, 480);
+
+  for (const ch of xwContainer.children) {
+    assert.ok(ch.x + ch.width <= xwContainer.width, `Extra Wide child ${ch.name} exceeds container width`);
+    if (!isLeafAcorn(ch)) {
+      for (const grand of ch.children) {
+        assert.ok(grand.x + grand.width <= ch.width, `Extra Wide nested child ${grand.name} exceeds nested container width`);
+        assert.equal(getLeafHtmlChild(grand).width, grand.width);
+      }
+    }
+  }
+
+  assert.equal(validateOakProject(studio.state.project).valid, true);
 });

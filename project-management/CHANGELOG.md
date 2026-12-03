@@ -14,6 +14,9 @@ Meaningful changes only. Keep entries chronological; do not rewrite old history.
 - **FEATURE-004:** Live new-tab `PREVIEW`, multi-page semantic HTML + 4-breakpoint CSS compiler (`src/compiler/staticExporter.js`), and zero-dependency PKZIP `.zip` packager (`src/compiler/zipWriter.js`).
 - Added automated `node --test` suites in `tests/` (`16/16` passing).
 
+### Fixed
+- Added `layoutContainerChildrenForWidth()` in `src/core/state.js` and invoked it from `syncAllPagesFromView()` and `syncAddAcornToOtherViews()` so nested Container Acorns and 1:1 Leaf Acorns recursively stack/clamp on narrowing and scale proportionally on widening without clipping/overflow across `VIEW`s and `PREVIEW` (`17/17` tests passing).
+
 ## 2026-11-18
 
 ### Changed

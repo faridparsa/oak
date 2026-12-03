@@ -122,6 +122,71 @@ export function syncZIndices(list) {
 }
 
 /**
+ * Recursively resize and reflow children inside a Container Acorn (`type === "group"` and not a 1:1 Leaf)
+ * when the container's width changes from `oldW` to `newW` during VIEW sync.
+ */
+export function layoutContainerChildrenForWidth(container, oldW, newW, isNarrowing = newW < oldW) {
+  if (!container) return;
+  if (isLeafAcorn(container)) {
+    syncLeafChildSize(container);
+    return;
+  }
+  if (container.type !== "group" || !Array.isArray(container.children) || container.children.length === 0) {
+    return;
+  }
+
+  const baseOldW = Math.max(1, oldW || container.width || 160);
+  const targetNewW = Math.max(1, newW || container.width || 160);
+
+  if (isNarrowing) {
+    const pad = Math.min(12, Math.floor(targetNewW / 4));
+    const maxChildW = Math.max(1, targetNewW - pad * 2);
+    const sorted = [...container.children].sort((a, b) => (a.y || 0) - (b.y || 0) || (a.x || 0) - (b.x || 0));
+    let cursorY = pad;
+    let prevSrcBottom = 0;
+
+    for (const ch of sorted) {
+      const childOldW = ch.width || 120;
+      const childNewW = Math.min(maxChildW, Math.max(16, childOldW));
+      const origY = ch.y || 0;
+      const origH = ch.height || 32;
+
+      ch.x = pad;
+      ch.y = origY >= prevSrcBottom ? Math.max(cursorY, origY) : cursorY;
+      ch.width = childNewW;
+
+      if (ch.type === "group" && !isLeafAcorn(ch)) {
+        layoutContainerChildrenForWidth(ch, childOldW, childNewW, true);
+      } else {
+        syncLeafChildSize(ch);
+      }
+
+      const finalH = ch.height || origH;
+      cursorY = ch.y + finalH + 12;
+      prevSrcBottom = Math.max(prevSrcBottom, origY + origH);
+    }
+
+    container.height = Math.max(container.height || 0, cursorY);
+    return;
+  }
+
+  const sx = targetNewW / baseOldW;
+  for (const ch of container.children) {
+    const childOldW = ch.width || 120;
+    const scaledX = Math.min(Math.max(0, targetNewW - 1), Math.max(0, Math.round((ch.x || 0) * sx)));
+    const scaledW = Math.min(Math.max(1, targetNewW - scaledX), Math.max(16, Math.round(childOldW * sx)));
+    ch.x = scaledX;
+    ch.width = scaledW;
+
+    if (ch.type === "group" && !isLeafAcorn(ch)) {
+      layoutContainerChildrenForWidth(ch, childOldW, scaledW, false);
+    } else {
+      syncLeafChildSize(ch);
+    }
+  }
+}
+
+/**
  * Infer CSS responsive rule for a single Acorn across all 4 VIEWs of a PAGE.
  */
 export function inferAcornResponsiveRule(layer, page) {
@@ -335,15 +400,25 @@ export function createStudioState(initialProject = null, onChange = null) {
       };
       assignIds(clone, tgtParent.id);
       const tgtW = VIEWPORTS[vk].width;
-      if (tgtParent === tgtView) {
-        const sx = tgtW / srcW;
-        if (tgtW < srcW) {
-          clone.x = 16;
-          clone.width = Math.min(tgtW - 32, Math.max(120, Math.round((sourceAcorn.width || 160) * sx)));
-        } else {
-          clone.x = Math.round((sourceAcorn.x || 0) * sx);
-          clone.width = Math.round((sourceAcorn.width || 160) * sx);
-        }
+      const srcView = getViewAcorn(page, state.currentViewport);
+      const srcParentW = (!sourceParent || sourceParent === srcView) ? srcW : (sourceParent.width || srcW);
+      const tgtParentW = tgtParent === tgtView ? tgtW : (tgtParent.width || tgtW);
+      const oldCloneW = sourceAcorn.width || 160;
+      const sx = tgtParentW / srcParentW;
+      const isNarrowing = tgtParentW < srcParentW;
+
+      if (isNarrowing) {
+        const pad = tgtParent === tgtView ? 16 : 12;
+        clone.x = pad;
+        clone.width = Math.min(Math.max(1, tgtParentW - pad * 2), Math.max(tgtParent === tgtView ? 120 : 16, Math.round(oldCloneW * sx)));
+      } else {
+        clone.x = Math.round((sourceAcorn.x || 0) * sx);
+        clone.width = Math.round(oldCloneW * sx);
+      }
+
+      if (clone.type === "group" && !isLeafAcorn(clone)) {
+        layoutContainerChildrenForWidth(clone, oldCloneW, clone.width, isNarrowing);
+      } else {
         syncLeafChildSize(clone);
       }
       tgtParent.children = tgtParent.children || [];
@@ -724,21 +799,17 @@ export function createStudioState(initialProject = null, onChange = null) {
             clone.visible = prevVis[clone.viewSyncId];
           }
 
+          const oldCloneW = src.width || 160;
+          const isNarrowing = tgtW < srcW;
           const isEdge = (src.x || 0) <= 14 && ((src.x || 0) + (src.width || 0)) >= srcW - 14;
           if (isEdge) {
             clone.x = 0;
             clone.width = tgtW;
-            clone.y = tgtW < srcW ? Math.max(cursorY, src.y || 0) : (src.y || 0);
-            if (tgtW < srcW) {
-              cursorY = clone.y + (clone.height || 64) + 16;
-              prevSrcBottom = (src.y || 0) + (src.height || 64);
-            }
-          } else if (tgtW < srcW) {
+            clone.y = isNarrowing ? Math.max(cursorY, src.y || 0) : (src.y || 0);
+          } else if (isNarrowing) {
             clone.x = 16;
             clone.y = (src.y || 0) >= prevSrcBottom ? Math.max(cursorY, src.y || 0) : cursorY;
             clone.width = Math.min(tgtW - 32, Math.max(120, clone.width || 240));
-            cursorY = clone.y + (clone.height || 120) + 16;
-            prevSrcBottom = Math.max(prevSrcBottom, (src.y || 0) + (src.height || 120));
           } else if (srcW <= 640) {
             const w = Math.min(Math.round((tgtW - 64) / 2), Math.max(220, clone.width || 280));
             if (cursorX + w > tgtW - 24) {
@@ -750,15 +821,28 @@ export function createStudioState(initialProject = null, onChange = null) {
             clone.y = cursorY;
             clone.width = w;
             cursorX += w + 20;
-            rowH = Math.max(rowH, clone.height || 120);
           } else {
             const sx = tgtW / srcW;
             clone.x = Math.round((src.x || 0) * sx);
-            clone.width = Math.round((src.width || 160) * sx);
+            clone.width = Math.round(oldCloneW * sx);
             clone.y = src.y || 0;
           }
 
-          syncLeafChildSize(clone);
+          if (clone.type === "group" && !isLeafAcorn(clone)) {
+            layoutContainerChildrenForWidth(clone, oldCloneW, clone.width, isNarrowing);
+          } else {
+            syncLeafChildSize(clone);
+          }
+
+          if (isEdge && isNarrowing) {
+            cursorY = clone.y + (clone.height || 64) + 16;
+            prevSrcBottom = (src.y || 0) + (src.height || 64);
+          } else if (!isEdge && isNarrowing) {
+            cursorY = clone.y + (clone.height || 120) + 16;
+            prevSrcBottom = Math.max(prevSrcBottom, (src.y || 0) + (src.height || 120));
+          } else if (!isEdge && srcW <= 640) {
+            rowH = Math.max(rowH, clone.height || 120);
+          }
           nextChildren.push(clone);
         });
 

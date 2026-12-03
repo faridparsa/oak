@@ -4,6 +4,16 @@
 
 Meaningful changes only. Keep entries chronological; do not rewrite old history.
 
+## 2026-12-03
+
+### Added
+- Completed Phase 0 Git initialization (`main`), project overview (`README.md`), roadmap, task queue, and status tracking for **oak**.
+- **FEATURE-001:** Recursive Oak Tree schema (`oak` -> `PAGE` -> 4 `VIEW`s -> content Acorns), `parentId`/`children[]` enforcement, 1:1 Leaf ACORN helpers (`100% × 100%`), `.oak` v1 JSON import/export, and `IndexedDB` debounced auto-save (`src/core/`, `src/storage/`).
+- **FEATURE-002:** Modular 4-column studio shell (`src/index.html`, `src/styles/studio.css`, `src/ui/`), `+Acorn` + v1.0 HTML element dock, device mockups + Expand/Collapse, `MOVE`/`HAND`, 8-handle resize, rotation, `16px` grid + `Alt` bypass, smart alignment guides, arrow-key nudging (`1px`/`16px`), toggleable `Ruler` (`OFF` by default), `Layers` expand/collapse + drag-and-drop + `History`, and Right Inspector (without Quiet Q&A or deferred Crop/Eyedropper/Freehand Brush).
+- **FEATURE-003:** Responsive 4-`VIEW` sync (`Sync`, `Sync current view`, add/delete sync, per-`VIEW` visibility, Responsive Map analyzer), Zoomable Site Map + animated Container `FOCUS`/`GO BACK`, Synced Components (+ `Unlink`), and dual Page Linking (Inspector + Site Map).
+- **FEATURE-004:** Live new-tab `PREVIEW`, multi-page semantic HTML + 4-breakpoint CSS compiler (`src/compiler/staticExporter.js`), and zero-dependency PKZIP `.zip` packager (`src/compiler/zipWriter.js`).
+- Added automated `node --test` suites in `tests/` (`16/16` passing).
+
 ## 2026-11-18
 
 ### Changed

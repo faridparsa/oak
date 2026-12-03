@@ -2,11 +2,29 @@
 
 ## Purpose
 
-Contains the project's implementation and source code.
+Contains the zero-build, local-first **oak** web studio implementation using native HTML, CSS, and ES modules.
 
 ## Contents
 
-No source files or child folders yet.
+| Name | Description |
+|---|---|
+| `index.html` | Main 4-column studio shell (`+Acorn`, HTML element dock, device mockups, Layers/Components/History, Right Inspector). |
+| `main.js` | Studio controller, keyboard shortcuts (`1px`/`16px` arrow nudging, `V`/`H`, undo/redo), clipboard paste, `.oak` I/O, and IndexedDB bootstrap. |
+| `core/constants.js` | Viewport presets (`mobile`, `normal`, `wide`, `xwide`), `16px` grid constant, and v1.0 HTML element templates. |
+| `core/schema.js` | Recursive Oak Tree (`oak` → `PAGE` → 4 `VIEW`s → Acorns), `parentId`/`children[]` linking, validation, and 1:1 Leaf ACORN helpers. |
+| `core/oakFile.js` | `.oak` v1 JSON serialization, normalization, and validation on import/export. |
+| `core/state.js` | Studio state store, history, smart guides, alignment, layer ordering, multi-view sync, components, and Responsive Map analyzer. |
+| `storage/indexedDbStore.js` | Local-first `IndexedDB` persistence (`oak_studio_db`) and debounced auto-saver. |
+| `ui/renderElement.js` | Shared DOM renderer for v1.0 HTML element visuals and escaping. |
+| `ui/contextBar.js` | Dynamic context bar for tool hints, rotation, alignment, grouping, and duplication/deletion. |
+| `ui/leftPanel.js` | Left panel tabs (`Layers` expand/collapse + drag-and-drop, `Components`, `History`). |
+| `ui/inspector.js` | Right Inspector (Layering, Position, geometry, HTML element properties, Page linking, Sync/Unlink). |
+| `ui/canvasStage.js` | Center stage with device mockups, Expand/Collapse, 8-handle resize, rotation, inline editing, Site Map, and Focus/Go Back transitions. |
+| `ui/modals.js` | Responsive Map 4-viewport analyzer modal and Static HTML/CSS `.zip` Export modal. |
+| `compiler/previewBuilder.js` | Live new-tab `PREVIEW` generator (`100%` width responsive reflow, page switching, interactive forms). |
+| `compiler/staticExporter.js` | Deterministic multi-page static HTML + responsive 4-breakpoint CSS compiler. |
+| `compiler/zipWriter.js` | Zero-dependency PKZIP (CRC-32 Store) binary archive writer. |
+| `styles/studio.css` | Dark studio theme, device bezels, rulers, handles, and modal styling. |
 
 ## Navigation
 
@@ -14,4 +32,4 @@ No source files or child folders yet.
 
 ## Notes
 
-Organize code by responsibility. Subfolder `README.md` files are optional; update this file at the end of a feature or session when top-level structure changes.
+All modules run directly in modern browsers without a bundler (`python3 -m http.server` + `/src/index.html`) and are tested via `node --test tests/*.test.js`.

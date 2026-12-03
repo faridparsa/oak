@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>oak Studio</title>
+  <link rel="stylesheet" href="./styles/studio.css" />
+</head>
+<body>
+  <!-- Row 1: Studio Bar -->
+  <header>
+    <div class="brand-wrap">
+      <div class="logo-dot">o</div>
+      <span class="doc-name">oak Studio</span>
+      <span class="doc-badge" id="doc-name-badge">Untitled.oak</span>
+      <span class="save-badge" id="autosave-badge">Local-First Ready</span>
+      <button class="btn" id="btn-import-oak" title="Import a .oak JSON file">Import .oak</button>
+      <button class="btn" id="btn-export-oak" title="Download project as .oak JSON">Save .oak</button>
+      <input type="file" id="oak-file-input" accept=".oak,.json" style="display:none" />
+    </div>
+
+    <div style="display:flex;align-items:center;gap:6px;">
+      <div class="tm-bar">
+        <button class="tm-pill" id="pill-mobile" data-vp="mobile">Mobile</button>
+        <button class="tm-pill active" id="pill-normal" data-vp="normal">Normal</button>
+        <button class="tm-pill" id="pill-wide" data-vp="wide">Wide</button>
+        <button class="tm-pill" id="pill-xwide" data-vp="xwide">Extra Wide</button>
+      </div>
+      <div style="position:relative;display:inline-flex;" id="sync-dropdown-wrap">
+        <button class="btn" id="btn-sync-normal" title="Arrange all Acorns in all PAGES across all VIEWS based on NORMAL VIEW" style="background:#2563eb;border-color:#3b82f6;color:#fff;font-size:10.5px;padding:3px 8px;border-radius:6px 0 0 6px;">Sync</button>
+        <button class="btn" id="btn-sync-menu-toggle" title="More sync options" style="background:#1d4ed8;border-color:#3b82f6;border-left:1px solid rgba(255,255,255,0.25);color:#fff;font-size:10px;padding:3px 6px;border-radius:0 6px 6px 0;">&#9662;</button>
+        <div id="sync-menu" style="display:none;position:absolute;top:100%;right:0;margin-top:4px;background:var(--bg-panel);border:1px solid var(--border-light);border-radius:8px;padding:4px;min-width:170px;box-shadow:0 12px 28px rgba(0,0,0,0.55);z-index:80;">
+          <button class="btn" id="btn-sync-current" title="Arrange all Acorns in all PAGES based on currently selected VIEW" style="width:100%;text-align:left;background:#fef08a;border-color:#eab308;color:#713f12;font-size:11px;padding:5px 8px;">Sync current view</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <button id="btn-grid" class="btn active">Grid</button>
+      <button id="btn-snap" class="btn active">Snap</button>
+      <button id="btn-ruler" class="btn">Ruler</button>
+      <button id="btn-responsive-map" class="btn" style="border-color:#8b5cf6;color:#c4b5fd;">Responsive Map</button>
+      <button id="btn-open-export" class="btn primary">Export HTML</button>
+    </div>
+  </header>
+
+  <!-- Row 2: Dynamic Context Options Bar -->
+  <div class="context-bar" id="context-bar"></div>
+
+  <div class="workspace">
+    <!-- 1. Left Tool Dock (+Acorn at top + all v1.0 HTML elements) -->
+    <nav class="tool-dock" id="tool-dock">
+      <button class="tool-btn" id="tool-add-acorn" title="Add Acorn (Click on PAGE for default, or drag a box)" style="font-size:10px;font-weight:700;color:#93c5fd;border:1px solid rgba(59,130,246,0.4);background:rgba(59,130,246,0.12);">+Acorn</button>
+      <div class="tool-sep"></div>
+
+      <button class="tool-btn active" id="tool-select" title="Move / Select (V) — Shift+Click for multi-select">&#9654;</button>
+      <button class="tool-btn" id="tool-pan" title="Hand / Move Canvas (H)">&#9995;</button>
+      <div class="tool-sep"></div>
+
+      <!-- Typography Flyout -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-text" title="Text &amp; Typography (Heading, Paragraph, Link, List, Quote, Code)">T<span class="tool-corner"></span></button>
+        <div class="flyout" id="fly-text">
+          <button data-add-el="heading">Heading &lt;h1&gt; <span>H</span></button>
+          <button data-add-el="text">Paragraph &lt;p&gt; <span>T</span></button>
+          <button data-add-el="navlink">Link &lt;a&gt; <span>A</span></button>
+          <button data-add-el="list">List &lt;ul&gt; <span>&bull;</span></button>
+          <button data-add-el="quote">Quote &lt;blockquote&gt; <span>&ldquo;</span></button>
+          <button data-add-el="code">Code &lt;pre&gt; <span>&lt;/&gt;</span></button>
+        </div>
+      </div>
+
+      <!-- Boxes & Shapes Flyout -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-shapes" title="Boxes &amp; Shapes (Div, Circle, Divider)">&#9634;<span class="tool-corner"></span></button>
+        <div class="flyout" id="fly-shapes">
+          <button data-add-el="shape">Div / Box &lt;div&gt; <span>R</span></button>
+          <button data-add-el="circle">Circle <span>O</span></button>
+          <button data-add-el="line">Divider &lt;hr&gt; <span>L</span></button>
+        </div>
+      </div>
+
+      <!-- Media & Embeds Flyout -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-photos" title="Media (Image, Video, Audio, Iframe)">&#128444;<span class="tool-corner"></span></button>
+        <div class="flyout" id="fly-photos">
+          <button data-add-el="image">Image &lt;img&gt;</button>
+          <button id="btn-upload-photo">Upload Photo...</button>
+          <button data-add-el="video">Video &lt;video&gt;</button>
+          <button data-add-el="audio">Audio &lt;audio&gt;</button>
+          <button data-add-el="iframe">Embed &lt;iframe&gt;</button>
+        </div>
+      </div>
+
+      <!-- Forms & Inputs Flyout -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-forms" title="Forms &amp; Inputs" style="font-size:11px;font-weight:600;">[ ]<span class="tool-corner"></span></button>
+        <div class="flyout" id="fly-forms">
+          <button data-add-el="textbox">Text Input &lt;input&gt;</button>
+          <button data-add-el="email">Email Input</button>
+          <button data-add-el="password">Password Input</button>
+          <button data-add-el="number">Number Input</button>
+          <button data-add-el="textarea">Textarea &lt;textarea&gt;</button>
+          <button data-add-el="checkbox">Checkbox</button>
+          <button data-add-el="radio">Radio Button</button>
+          <button data-add-el="select">Dropdown &lt;select&gt;</button>
+          <button data-add-el="date">Date Picker</button>
+          <button data-add-el="range">Range Slider</button>
+        </div>
+      </div>
+
+      <!-- Quick HTML Buttons -->
+      <button class="tool-btn" data-add-el="button" title="Button &lt;button&gt;" style="font-size:10px;font-weight:700;">Btn</button>
+      <button class="tool-btn" data-add-el="navlink" title="Link &lt;a&gt;" style="font-size:12px;">&#128279;</button>
+      <button class="tool-btn" data-add-el="table" title="Table &lt;table&gt;" style="font-size:12px;">&#9638;</button>
+
+      <input type="file" id="photo-upload" accept="image/*" style="display:none" />
+
+      <!-- Foreground / Background Swatch -->
+      <div class="swatch-box" title="Foreground / Background Color (Click to change)">
+        <div class="swatch-bg" id="swatch-bg" style="background:#ffffff;"></div>
+        <div class="swatch-fg" id="swatch-fg" style="background:#2563eb;"></div>
+        <input type="color" id="swatch-picker" style="display:none" />
+      </div>
+    </nav>
+
+    <!-- 2. Left Layers, Components & History Panel -->
+    <aside class="panel">
+      <div class="panel-tabs">
+        <button class="panel-tab active" id="tab-layers" data-left-tab="layers">Layers</button>
+        <button class="panel-tab" id="tab-components" data-left-tab="components">Components</button>
+        <button class="panel-tab" id="tab-history" data-left-tab="history">History</button>
+      </div>
+
+      <div class="panel-section grow" id="pane-layers">
+        <div class="panel-header">
+          <h3>Acorns</h3>
+          <div style="display:flex;gap:4px;">
+            <button class="btn" id="btn-panel-add-acorn" style="padding:2px 6px;font-size:10px;">+ Acorn</button>
+            <button class="btn" id="btn-panel-group" style="padding:2px 6px;font-size:10px;">+ Group</button>
+          </div>
+        </div>
+        <div id="layer-list"></div>
+      </div>
+
+      <div class="panel-section grow" id="pane-components" style="display:none;">
+        <div class="panel-header">
+          <h3>Saved Acorns</h3>
+          <button class="btn" id="btn-save-component" style="padding:2px 6px;font-size:10px;">+ Save</button>
+        </div>
+        <div id="component-list"></div>
+      </div>
+
+      <div class="panel-section grow" id="pane-history" style="display:none;">
+        <div class="panel-header"><h3>History States</h3></div>
+        <div id="history-list"></div>
+      </div>
+    </aside>
+
+    <!-- 3. Center Dark Canvas & Time-Machine Stack -->
+    <main class="stage-wrap">
+      <div class="zoom-hud">
+        <button id="btn-zoom-out" title="Zoom out">&minus;</button>
+        <button id="zoom-readout" title="Reset to 100%">100%</button>
+        <button id="btn-zoom-in" title="Zoom in">+</button>
+        <button id="btn-zoom-fit" title="Fit to screen">Fit</button>
+      </div>
+
+      <div class="focus-hud">
+        <button class="btn" id="btn-goback">&larr; GO BACK</button>
+        <button class="btn primary" id="btn-focus" disabled>FOCUS &rarr;</button>
+        <button class="btn" id="btn-sync-toggle" style="display:none;">Sync: ON</button>
+        <button class="btn" id="btn-preview" style="background:#059669;border-color:#10b981;color:#fff;">PREVIEW</button>
+        <span id="overflow-alert-badge" class="overflow-alert-badge" style="display:none;" title="Some Acorns extend outside the viewing area"></span>
+        <div class="schema-crumb" id="schema-crumb"></div>
+      </div>
+
+      <div class="sitemap-view" id="sitemap-view"></div>
+
+      <div class="tm-stage" id="tm-stage">
+        <div class="tm-stack" id="tm-stack">
+          <div class="tm-frame-row">
+            <div class="tm-frame-col">
+              <div class="browser-frame device-ipad" id="browser-frame" style="width: 960px;">
+                <div class="device-top-bezel" id="device-top"></div>
+                <div class="canvas-ruler-wrap">
+                  <div class="ruler-corner" id="ruler-corner"></div>
+                  <div class="ruler-top" id="ruler-top"></div>
+                  <div class="ruler-left" id="ruler-left"></div>
+                  <div id="canvas-container" class="scroll-mode">
+                    <div id="canvas" class="grid-on"></div>
+                  </div>
+                </div>
+                <div class="device-bottom-bezel" id="device-bottom"></div>
+              </div>
+              <button id="btn-expand-page" class="expand-mockup-btn">Expand</button>
+            </div>
+
+            <div class="tm-arrows">
+              <button class="tm-arrow-btn" id="btn-cycle-up" title="Cycle wider view">&#9650;</button>
+              <button class="tm-arrow-btn" id="btn-cycle-down" title="Cycle narrower view">&#9660;</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- 4. Right Inspector (No Quiet Q&A in v1.0) -->
+    <aside class="panel right">
+      <div class="panel-section grow" id="inspector">
+        <div class="panel-header"><h3>Properties</h3></div>
+        <p style="color:var(--text-dim);margin:0;">Select an Acorn (Shift+Click for multi-select) or press Cmd+V to paste an image.</p>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Export HTML & .zip Modal -->
+  <div class="modal-backdrop" id="export-modal">
+    <div class="modal">
+      <div class="panel-header">
+        <h3>Compiled Static HTML &amp; CSS</h3>
+        <div style="display:flex;gap:6px;">
+          <button class="btn primary" id="btn-download-zip">Download .zip</button>
+          <button class="btn" id="btn-close-export">Close</button>
+        </div>
+      </div>
+      <pre id="html-code"></pre>
+    </div>
+  </div>
+
+  <!-- 4-Viewport Responsive Map Analyzer Modal -->
+  <div class="modal-backdrop" id="map-modal">
+    <div class="modal" style="width:880px;max-height:88vh;display:flex;flex-direction:column;gap:10px;">
+      <div class="panel-header" style="margin-bottom:0;">
+        <h3>4-Viewport Responsive Map &amp; Inferred CSS</h3>
+        <button class="btn" id="btn-close-map">Close</button>
+      </div>
+      <div id="map-summary" style="font-size:11.5px;color:var(--text-muted);"></div>
+      <div id="map-table-wrap" style="overflow:auto;max-height:280px;border:1px solid var(--border);border-radius:8px;background:var(--bg-app);"></div>
+      <pre id="map-css-code" style="margin:0;max-height:220px;"></pre>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

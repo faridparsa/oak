@@ -1,0 +1,907 @@
+import {
+  DEFAULT_RULER_ENABLED,
+  DEFAULT_VIEW_HEIGHT,
+  DEFAULT_VIEWPORT,
+  GRID_SIZE,
+  VIEWPORTS,
+  VP_ORDER
+} from "./constants.js";
+import {
+  addPageAcornToProject,
+  createContainerAcorn,
+  createDefaultOakProject,
+  createHtmlElementNode,
+  createId,
+  deletePageAcornFromProject,
+  findAcornById,
+  getFlatContentNodes,
+  getLeafHtmlChild,
+  getPageAcorns,
+  getScopeAcorn,
+  getViewAcorn,
+  isLeafAcorn,
+  linkAcornTree,
+  setAcornBox,
+  syncLeafChildSize,
+  wrapInLeafAcorn
+} from "./schema.js";
+
+/** Snap a value to the 16px grid when snap is active and Alt bypass is not pressed. */
+export function snapValue(val, snapActive, altBypass = false, min = 0) {
+  const rounded = Math.round(val);
+  if (!snapActive || altBypass) return Math.max(min, rounded);
+  return Math.max(min, Math.round(rounded / GRID_SIZE) * GRID_SIZE);
+}
+
+/**
+ * Compute smart alignment guides and snapped `{ x, y }` against canvas edges/center and sibling Acorns.
+ */
+export function computeSmartGuides(movingId, box, layers, canvasW, canvasH, snapEnabled = true) {
+  const mL = box.x;
+  const mR = box.x + box.width;
+  const mCx = box.x + box.width / 2;
+  const mT = box.y;
+  const mB = box.y + box.height;
+  const mCy = box.y + box.height / 2;
+  const snapDist = snapEnabled ? 8 : 6;
+
+  const vTargets = [0, canvasW / 2, canvasW];
+  const hTargets = [0, canvasH / 2, canvasH];
+  for (const o of layers || []) {
+    if (o.id === movingId || o.visible === false) continue;
+    const od = o._display || o;
+    vTargets.push(od.x, od.x + od.width, od.x + od.width / 2);
+    hTargets.push(od.y, od.y + od.height, od.y + od.height / 2);
+  }
+
+  let snappedX = null;
+  let bestDx = snapDist + 1;
+  let matchV = [];
+  for (const v of vTargets) {
+    for (const [m, off] of [[mL, 0], [mR, -box.width], [mCx, -box.width / 2]]) {
+      const diff = Math.abs(m - v);
+      if (diff <= snapDist) {
+        if (diff < bestDx) {
+          bestDx = diff;
+          snappedX = Math.round(v + off);
+          matchV = [v];
+        } else if (Math.abs(diff - bestDx) < 0.5) {
+          matchV.push(v);
+        }
+      }
+    }
+  }
+
+  let snappedY = null;
+  let bestDy = snapDist + 1;
+  let matchH = [];
+  for (const v of hTargets) {
+    for (const [m, off] of [[mT, 0], [mB, -box.height], [mCy, -box.height / 2]]) {
+      const diff = Math.abs(m - v);
+      if (diff <= snapDist) {
+        if (diff < bestDy) {
+          bestDy = diff;
+          snappedY = Math.round(v + off);
+          matchH = [v];
+        } else if (Math.abs(diff - bestDy) < 0.5) {
+          matchH.push(v);
+        }
+      }
+    }
+  }
+
+  return {
+    x: snappedX !== null ? snappedX : box.x,
+    y: snappedY !== null ? snappedY : box.y,
+    verticalGuides: [...new Set(matchV)],
+    horizontalGuides: [...new Set(matchH)]
+  };
+}
+
+/** Find the containing array + index of a node ID within a recursive layer list. */
+export function findContainerList(id, list) {
+  const idx = (list || []).findIndex(x => x.id === id);
+  if (idx !== -1) return { list, idx };
+  for (const item of list || []) {
+    if (item.type === "group" && Array.isArray(item.children)) {
+      const sub = findContainerList(id, item.children);
+      if (sub) return sub;
+    }
+  }
+  return null;
+}
+
+/** Recursively sync zIndex values from array order across a tree. */
+export function syncZIndices(list) {
+  (list || []).forEach((item, i) => {
+    item.zIndex = i + 1;
+    if (Array.isArray(item.children) && item.children.length > 0) {
+      syncZIndices(item.children);
+    }
+  });
+}
+
+/**
+ * Infer CSS responsive rule for a single Acorn across all 4 VIEWs of a PAGE.
+ */
+export function inferAcornResponsiveRule(layer, page) {
+  const samples = VP_ORDER.map(vp => {
+    const pw = VIEWPORTS[vp].width;
+    const vAcorn = page ? getViewAcorn(page, vp) : null;
+    const match = vAcorn
+      ? (vAcorn.children || []).find(c => (layer.viewSyncId && c.viewSyncId === layer.viewSyncId) || c.id === layer.id)
+      : null;
+    const b = match || layer;
+    const x = b.x || 0;
+    const y = b.y || 0;
+    const width = b.width || 120;
+    const height = b.height || 32;
+    return { vp, pw, x, y, width, height, visible: b.visible !== false, rm: pw - (x + width) };
+  });
+
+  const visSamples = samples.filter(s => s.visible);
+  const hiddenVps = samples.filter(s => !s.visible).map(s => s.vp);
+  const visRule = hiddenVps.length === 0
+    ? "Always visible"
+    : (hiddenVps.includes("mobile") && visSamples.length >= 2 ? "Hidden on Mobile" : "Hidden in: " + hiddenVps.join(", "));
+
+  if (visSamples.length === 0) {
+    return { samples, visRule, widthRule: "Hidden everywhere", anchorRule: "—", aspectLocked: false, css: "/* hidden */ display: none;" };
+  }
+
+  const edgeToEdge = visSamples.every(s => s.x <= 14 && s.rm <= 14);
+  const ws = visSamples.map(s => s.width);
+  const wSpan = Math.max(...ws) - Math.min(...ws);
+  const avgW = Math.round(ws.reduce((a, b) => a + b, 0) / ws.length);
+  const lmConst = Math.max(...visSamples.map(s => s.x)) - Math.min(...visSamples.map(s => s.x)) <= 12;
+  const rmConst = Math.max(...visSamples.map(s => s.rm)) - Math.min(...visSamples.map(s => s.rm)) <= 12;
+  const centered = visSamples.every(s => Math.abs(s.x - s.rm) <= 16);
+  const ratios = visSamples.map(s => s.width / Math.max(1, s.height));
+  const aspectLocked = (Math.max(...ratios) - Math.min(...ratios)) <= 0.08 && wSpan > 20;
+
+  let widthRule = `clamp(${Math.min(...ws)}px, ${Math.round((avgW / 960) * 100)}%, ${Math.max(...ws)}px)`;
+  const cssParts = [];
+  if (edgeToEdge) {
+    widthRule = "100% (edge-to-edge)";
+    cssParts.push("width: 100%;");
+  } else if (lmConst && rmConst && visSamples.length >= 2) {
+    const inset = Math.round(visSamples[0].x + visSamples[0].rm);
+    widthRule = `calc(100% - ${inset}px)`;
+    cssParts.push(`width: calc(100% - ${inset}px);`);
+  } else if (wSpan <= 8) {
+    widthRule = `Fixed ${avgW}px`;
+    cssParts.push(`width: ${avgW}px; max-width: 100%;`);
+  } else {
+    cssParts.push(`width: ${widthRule};`);
+  }
+
+  let anchorRule = "Proportional X";
+  if (edgeToEdge) {
+    anchorRule = "Full-bleed";
+  } else if (centered) {
+    anchorRule = "Centered";
+    cssParts.push("margin-inline: auto;");
+  } else if (rmConst && !lmConst) {
+    anchorRule = `Pinned Right (${Math.round(visSamples[0].rm)}px)`;
+    cssParts.push(`margin-left: auto; margin-right: ${Math.round(visSamples[0].rm)}px;`);
+  } else if (lmConst) {
+    anchorRule = `Pinned Left (${Math.round(visSamples[0].x)}px)`;
+    cssParts.push(`margin-left: ${Math.round(visSamples[0].x)}px;`);
+  }
+
+  if (aspectLocked) cssParts.push(`aspect-ratio: ${visSamples[0].width} / ${visSamples[0].height};`);
+  if (hiddenVps.includes("mobile")) cssParts.push("@media (max-width: 767px) { display: none; }");
+
+  return { samples, visRule, widthRule, anchorRule, aspectLocked, css: cssParts.join(" ") };
+}
+
+/**
+ * Create a self-contained StudioState controller managing project tree, selection, history,
+ * multi-view sync, components, and auto-save notifications.
+ */
+export function createStudioState(initialProject = null, onChange = null) {
+  let project = initialProject || createDefaultOakProject();
+  const initialPage = getPageAcorns(project.root)[0];
+
+  const state = {
+    get project() { return project; },
+    get root() { return project.root; },
+    get pages() { return getPageAcorns(project.root); },
+    get components() { return project.components; },
+    currentViewport: project.settings?.currentViewport || DEFAULT_VIEWPORT,
+    pageExpandMode: "scroll",
+    activeTool: "select",
+    pendingElementType: null,
+    showGrid: project.settings?.showGrid !== false,
+    snapEnabled: project.settings?.snapEnabled !== false,
+    rulerEnabled: Boolean(project.settings?.rulerEnabled ?? DEFAULT_RULER_ENABLED),
+    selectedIds: [],
+    focusStack: initialPage ? [initialPage.id] : [],
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    fgColor: "#2563eb",
+    bgColor: "#ffffff",
+    leftTab: "layers",
+    historyStates: [],
+    historyIdx: 0,
+    lastFocusOrigin: { xPct: 50, yPct: 50 }
+  };
+
+  function getCurrentPageAcorn() {
+    if (state.focusStack.length === 0) return null;
+    return state.pages.find(p => p.id === state.focusStack[0]) || null;
+  }
+
+  function getCurrentScopeAcorn() {
+    return getScopeAcorn(project.root, state.focusStack, state.currentViewport);
+  }
+
+  function getLayers() {
+    const sc = getCurrentScopeAcorn();
+    if (!sc) return [];
+    sc.children = sc.children || [];
+    return sc.children;
+  }
+
+  function setLayers(val) {
+    const sc = getCurrentScopeAcorn();
+    if (!sc) return;
+    sc.children = val;
+    sc.children.forEach(c => linkAcornTree(c, sc.id));
+  }
+
+  function findLayerById(id) {
+    return findAcornById(id, getLayers());
+  }
+
+  function snapshotProjectSettings() {
+    project.settings = {
+      currentViewport: state.currentViewport,
+      rulerEnabled: state.rulerEnabled,
+      showGrid: state.showGrid,
+      snapEnabled: state.snapEnabled
+    };
+  }
+
+  function notify(reason = "update") {
+    snapshotProjectSettings();
+    if (onChange) onChange(reason, state);
+  }
+
+  function resetHistory(label = "Initial Canvas") {
+    state.historyStates = [{ label, data: JSON.stringify(getLayers()) }];
+    state.historyIdx = 0;
+  }
+
+  function recordHistory(label) {
+    state.historyStates.splice(state.historyIdx + 1);
+    state.historyStates.push({ label, data: JSON.stringify(getLayers()) });
+    if (state.historyStates.length > 30) state.historyStates.shift();
+    state.historyIdx = state.historyStates.length - 1;
+    notify("history");
+  }
+
+  function jumpHistory(idx) {
+    if (idx < 0 || idx >= state.historyStates.length) return false;
+    state.historyIdx = idx;
+    setLayers(JSON.parse(state.historyStates[idx].data));
+    state.selectedIds = [];
+    notify("history-jump");
+    return true;
+  }
+
+  function loadProject(nextProject) {
+    project = nextProject;
+    const firstPage = getPageAcorns(project.root)[0];
+    state.currentViewport = project.settings?.currentViewport || DEFAULT_VIEWPORT;
+    state.rulerEnabled = Boolean(project.settings?.rulerEnabled ?? DEFAULT_RULER_ENABLED);
+    state.showGrid = project.settings?.showGrid !== false;
+    state.snapEnabled = project.settings?.snapEnabled !== false;
+    state.focusStack = firstPage ? [firstPage.id] : [];
+    state.selectedIds = [];
+    state.pendingElementType = null;
+    state.activeTool = "select";
+    resetHistory("Loaded Project");
+    notify("load");
+  }
+
+  function syncAddAcornToOtherViews(sourceAcorn, sourceParent) {
+    const page = getCurrentPageAcorn();
+    if (!page || !sourceAcorn.viewSyncId) return;
+    const srcW = VIEWPORTS[state.currentViewport].width;
+    for (const vk of VP_ORDER) {
+      if (vk === state.currentViewport) continue;
+      const tgtView = getViewAcorn(page, vk);
+      if (!tgtView) continue;
+      let tgtParent = tgtView;
+      if (sourceParent && sourceParent.type !== "view") {
+        const walkFind = (list) => {
+          for (const item of list || []) {
+            if ((sourceParent.viewSyncId && item.viewSyncId === sourceParent.viewSyncId) || item.id === sourceParent.id) return item;
+            const f = walkFind(item.children);
+            if (f) return f;
+          }
+          return null;
+        };
+        tgtParent = walkFind(tgtView.children) || tgtView;
+      }
+      const clone = JSON.parse(JSON.stringify(sourceAcorn));
+      const assignIds = (node, pId) => {
+        node.id = createId(`acorn_${vk}`);
+        node.parentId = pId;
+        node.children = node.children || [];
+        node.children.forEach(ch => assignIds(ch, node.id));
+      };
+      assignIds(clone, tgtParent.id);
+      const tgtW = VIEWPORTS[vk].width;
+      if (tgtParent === tgtView) {
+        const sx = tgtW / srcW;
+        if (tgtW < srcW) {
+          clone.x = 16;
+          clone.width = Math.min(tgtW - 32, Math.max(120, Math.round((sourceAcorn.width || 160) * sx)));
+        } else {
+          clone.x = Math.round((sourceAcorn.x || 0) * sx);
+          clone.width = Math.round((sourceAcorn.width || 160) * sx);
+        }
+        syncLeafChildSize(clone);
+      }
+      tgtParent.children = tgtParent.children || [];
+      tgtParent.children.push(clone);
+    }
+  }
+
+  function syncDeleteAcornAcrossViews(removedList) {
+    const page = getCurrentPageAcorn();
+    if (!page || !removedList.length) return;
+    const vsIds = new Set(removedList.map(r => r.viewSyncId).filter(Boolean));
+    const rawIds = new Set(removedList.map(r => r.id));
+    const filterRec = (list) => (list || [])
+      .filter(item => !vsIds.has(item.viewSyncId) && !rawIds.has(item.id))
+      .map(item => {
+        item.children = filterRec(item.children);
+        return item;
+      });
+    for (const vk of VP_ORDER) {
+      if (vk === state.currentViewport) continue;
+      const v = getViewAcorn(page, vk);
+      if (v) v.children = filterRec(v.children);
+    }
+  }
+
+  function syncComponentInstances(source) {
+    if (!source || !source.syncId || source.syncEnabled === false) return;
+    const walk = (list) => {
+      for (const item of list || []) {
+        if (item.id !== source.id && item.syncId === source.syncId && item.syncEnabled !== false) {
+          const keepId = item.id;
+          const keepParentId = item.parentId;
+          const keepX = item.x;
+          const keepY = item.y;
+          const keepZ = item.zIndex;
+          Object.assign(item, JSON.parse(JSON.stringify(source)));
+          item.id = keepId;
+          item.x = keepX;
+          item.y = keepY;
+          item.zIndex = keepZ;
+          linkAcornTree(item, keepParentId);
+          syncLeafChildSize(item);
+        }
+        if (item.children) walk(item.children);
+      }
+    };
+    state.pages.forEach(p => walk(p.children));
+    const tplIdx = project.components.findIndex(c => c.syncId === source.syncId);
+    if (tplIdx !== -1) project.components[tplIdx] = JSON.parse(JSON.stringify(source));
+  }
+
+  function syncAllActiveComponents() {
+    let cur = getCurrentPageAcorn();
+    if (!cur) return;
+    cur = getViewAcorn(cur, state.currentViewport);
+    for (let i = 1; i < state.focusStack.length && cur; i++) {
+      cur = (cur.children || []).find(c => c.id === state.focusStack[i] || c.viewSyncId === state.focusStack[i]);
+      if (cur && cur.syncId && cur.syncEnabled !== false) {
+        syncComponentInstances(cur);
+      }
+    }
+  }
+
+  function addHtmlElementAcorn(type, opts = {}) {
+    const sc = getCurrentScopeAcorn();
+    if (!sc) return null;
+    const htmlNode = createHtmlElementNode(type, opts.overrides || {}, state.fgColor);
+    const width = opts.isClick ? htmlNode.width : (opts.width ?? htmlNode.width);
+    const height = opts.isClick ? htmlNode.height : (opts.height ?? htmlNode.height);
+    const wrapper = wrapInLeafAcorn(htmlNode, sc, {
+      x: opts.x ?? 96,
+      y: opts.y ?? 240,
+      width,
+      height,
+      zIndex: getLayers().length + 1
+    });
+    getLayers().push(wrapper);
+    syncAddAcornToOtherViews(wrapper, sc);
+    state.selectedIds = [wrapper.id];
+    state.pendingElementType = null;
+    state.activeTool = "select";
+    recordHistory(`Added ${type}`);
+    return wrapper;
+  }
+
+  function addBlankContainerAcorn(x = 96, y = 96, width = 240, height = 140) {
+    const sc = getCurrentScopeAcorn();
+    if (!sc) return null;
+    const count = getLayers().length + 1;
+    const acorn = createContainerAcorn({
+      name: `Acorn ${count}`,
+      x,
+      y,
+      width,
+      height,
+      zIndex: count
+    }, sc.id);
+    getLayers().push(acorn);
+    syncAddAcornToOtherViews(acorn, sc);
+    state.selectedIds = [acorn.id];
+    state.activeTool = "select";
+    recordHistory(`Added ${acorn.name}`);
+    return acorn;
+  }
+
+  function addUploadedOrPastedImage(src, name = "Image", x = 112, y = 160, width = 288, height = 200) {
+    const sc = getCurrentScopeAcorn();
+    if (!sc) return null;
+    const htmlNode = createHtmlElementNode("image", { name, src, width, height }, state.fgColor);
+    const wrapper = wrapInLeafAcorn(htmlNode, sc, {
+      x, y, width, height,
+      name: `${name} Acorn`,
+      zIndex: getLayers().length + 1
+    });
+    getLayers().push(wrapper);
+    syncAddAcornToOtherViews(wrapper, sc);
+    state.selectedIds = [wrapper.id];
+    recordHistory(`Added ${name}`);
+    return wrapper;
+  }
+
+  function nudgeSelectedBy(dx, dy) {
+    if (state.focusStack.length === 0 || state.selectedIds.length === 0) return false;
+    let changed = false;
+    for (const id of state.selectedIds) {
+      const l = findLayerById(id);
+      if (!l || l.locked) continue;
+      setAcornBox(l, {
+        x: Math.max(0, (l.x || 0) + dx),
+        y: Math.max(0, (l.y || 0) + dy),
+        width: l.width || 120,
+        height: l.height || 32
+      });
+      if (l.syncId) syncComponentInstances(l);
+      changed = true;
+    }
+    if (changed) notify("nudge");
+    return changed;
+  }
+
+  function moveLayerOrder(id, action) {
+    const found = findContainerList(id, getLayers());
+    if (!found) return false;
+    const { list, idx } = found;
+    const layer = list[idx];
+    if (action === "forward" && idx < list.length - 1) {
+      [list[idx], list[idx + 1]] = [list[idx + 1], list[idx]];
+    } else if (action === "backward" && idx > 0) {
+      [list[idx], list[idx - 1]] = [list[idx - 1], list[idx]];
+    } else if (action === "front") {
+      list.splice(idx, 1);
+      list.push(layer);
+    } else if (action === "back") {
+      list.splice(idx, 1);
+      list.unshift(layer);
+    } else {
+      return false;
+    }
+    syncZIndices(getLayers());
+    recordHistory(`Reordered ${layer.name} (${action})`);
+    return true;
+  }
+
+  function nudgeLayerPriority(id, dir) {
+    const found = findContainerList(id, getLayers());
+    if (!found) return false;
+    const { list, idx } = found;
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= list.length) return false;
+    [list[idx], list[targetIdx]] = [list[targetIdx], list[idx]];
+    syncZIndices(getLayers());
+    recordHistory(`Moved ${list[targetIdx].name} ${dir > 0 ? "up" : "down"}`);
+    return true;
+  }
+
+  function dropLayerPriority(dragId, targetId, placeAbove) {
+    if (!dragId || dragId === targetId) return false;
+    const found = findContainerList(dragId, getLayers());
+    if (!found) return false;
+    const { list } = found;
+    const fromIdx = list.findIndex(x => x.id === dragId);
+    const toIdx = list.findIndex(x => x.id === targetId);
+    if (fromIdx === -1 || toIdx === -1) return false;
+    const [moved] = list.splice(fromIdx, 1);
+    let insertIdx = list.findIndex(x => x.id === targetId);
+    if (placeAbove) insertIdx += 1;
+    list.splice(insertIdx, 0, moved);
+    syncZIndices(getLayers());
+    recordHistory(`Reordered ${moved.name}`);
+    return true;
+  }
+
+  function getActiveCanvasDimensions() {
+    const sc = getCurrentScopeAcorn();
+    const isFocusedChild = state.focusStack.length > 1 && sc;
+    return {
+      width: isFocusedChild ? Math.max(80, sc.width || 320) : VIEWPORTS[state.currentViewport].width,
+      height: isFocusedChild ? Math.max(40, sc.height || 180) : (sc?.height || DEFAULT_VIEW_HEIGHT),
+      isFocusedChild
+    };
+  }
+
+  function alignSingleLayer(mode) {
+    const l = findLayerById(state.selectedIds[0]);
+    if (!l) return false;
+    const { width: vw, height: vh } = getActiveCanvasDimensions();
+    const w = l.width || 120;
+    const h = l.height || 32;
+    let nx = l.x || 0;
+    let ny = l.y || 0;
+    if (mode === "left") nx = 0;
+    if (mode === "center") nx = Math.round((vw - w) / 2);
+    if (mode === "right") nx = Math.max(0, vw - w);
+    if (mode === "top") ny = 0;
+    if (mode === "middle") ny = Math.round((vh - h) / 2);
+    if (mode === "bottom") ny = Math.max(0, vh - h);
+    setAcornBox(l, { x: nx, y: ny, width: w, height: h });
+    if (l.syncId) syncComponentInstances(l);
+    recordHistory(`Aligned ${l.name} (${mode})`);
+    return true;
+  }
+
+  function alignSelected(mode) {
+    const targets = state.selectedIds.map(id => findLayerById(id)).filter(Boolean);
+    if (targets.length < 2) return false;
+    if (mode === "left") {
+      const minX = Math.min(...targets.map(t => t.x || 0));
+      targets.forEach(t => { t.x = minX; });
+    } else if (mode === "top") {
+      const minY = Math.min(...targets.map(t => t.y || 0));
+      targets.forEach(t => { t.y = minY; });
+    } else if (mode === "center") {
+      const avgCx = targets.reduce((s, t) => s + (t.x || 0) + (t.width || 0) / 2, 0) / targets.length;
+      targets.forEach(t => { t.x = Math.max(0, Math.round(avgCx - (t.width || 0) / 2)); });
+    }
+    recordHistory(`Aligned ${targets.length} Acorns`);
+    return true;
+  }
+
+  function groupSelected() {
+    if (state.selectedIds.length < 2) return null;
+    const sc = getCurrentScopeAcorn();
+    const selectedSet = new Set(state.selectedIds);
+    const children = [];
+    const remaining = [];
+    for (const l of getLayers()) {
+      if (selectedSet.has(l.id)) children.push(l);
+      else remaining.push(l);
+    }
+    if (children.length < 2) return null;
+
+    const minX = Math.min(...children.map(c => c.x || 0));
+    const minY = Math.min(...children.map(c => c.y || 0));
+    const maxX = Math.max(...children.map(c => (c.x || 0) + (c.width || 120)));
+    const maxY = Math.max(...children.map(c => (c.y || 0) + (c.height || 32)));
+    children.forEach(c => {
+      c.x = (c.x || 0) - minX;
+      c.y = (c.y || 0) - minY;
+    });
+
+    const container = createContainerAcorn({
+      id: createId("group"),
+      name: `Folder (${children.length})`,
+      x: minX,
+      y: minY,
+      width: Math.max(40, maxX - minX),
+      height: Math.max(32, maxY - minY),
+      zIndex: remaining.length + 1,
+      children
+    }, sc ? sc.id : null);
+
+    remaining.push(container);
+    setLayers(remaining);
+    syncZIndices(getLayers());
+    state.selectedIds = [container.id];
+    recordHistory("Grouped Acorns");
+    return container;
+  }
+
+  function ungroupSelected() {
+    const layers = getLayers();
+    const g = layers.find(l => l.id === state.selectedIds[0] && l.type === "group" && !isLeafAcorn(l));
+    if (!g) return false;
+    const gx = g.x || 0;
+    const gy = g.y || 0;
+    const restored = (g.children || []).map(c => ({
+      ...c,
+      x: Math.max(0, (c.x || 0) + gx),
+      y: Math.max(0, (c.y || 0) + gy)
+    }));
+    const next = layers.filter(l => l.id !== g.id).concat(restored);
+    setLayers(next);
+    syncZIndices(getLayers());
+    state.selectedIds = restored.map(c => c.id);
+    recordHistory("Ungrouped Folder");
+    return true;
+  }
+
+  function duplicateSelected() {
+    const l = findLayerById(state.selectedIds[0]);
+    if (!l) return null;
+    const sc = getCurrentScopeAcorn();
+    const copy = JSON.parse(JSON.stringify(l));
+    const refreshIds = (node, pId) => {
+      node.id = createId("acorn");
+      node.parentId = pId;
+      node.viewSyncId = createId("vs");
+      node.children = node.children || [];
+      node.children.forEach(ch => refreshIds(ch, node.id));
+    };
+    refreshIds(copy, sc ? sc.id : null);
+    copy.name = `${l.name} Copy`;
+    copy.x = (l.x || 0) + 24;
+    copy.y = (l.y || 0) + 24;
+    copy.zIndex = getLayers().length + 1;
+    syncLeafChildSize(copy);
+    getLayers().push(copy);
+    syncAddAcornToOtherViews(copy, sc);
+    state.selectedIds = [copy.id];
+    recordHistory(`Duplicated ${l.name}`);
+    return copy;
+  }
+
+  function deleteSelected() {
+    if (state.selectedIds.length === 0) return false;
+    const selectedSet = new Set(state.selectedIds);
+    const removed = [];
+    const removeRec = (list) => (list || []).filter(item => {
+      if (selectedSet.has(item.id)) {
+        removed.push(item);
+        return false;
+      }
+      if (Array.isArray(item.children)) {
+        item.children = removeRec(item.children);
+      }
+      return true;
+    });
+    setLayers(removeRec(getLayers()));
+    syncDeleteAcornAcrossViews(removed);
+    syncZIndices(getLayers());
+    state.selectedIds = [];
+    recordHistory("Deleted Acorn");
+    return removed.length > 0;
+  }
+
+  function syncAllPagesFromView(sourceViewKey) {
+    const srcW = VIEWPORTS[sourceViewKey].width;
+    for (const page of state.pages) {
+      const srcView = getViewAcorn(page, sourceViewKey);
+      if (!srcView) continue;
+      const srcItems = [...(srcView.children || [])].sort((a, b) => (a.y || 0) - (b.y || 0) || (a.x || 0) - (b.x || 0));
+      for (const vk of VP_ORDER) {
+        if (vk === sourceViewKey) continue;
+        const tgtView = getViewAcorn(page, vk);
+        if (!tgtView) continue;
+        const tgtW = VIEWPORTS[vk].width;
+        const prevVis = {};
+        (tgtView.children || []).forEach(c => {
+          if (c.viewSyncId) prevVis[c.viewSyncId] = c.visible !== false;
+        });
+
+        const nextChildren = [];
+        let cursorY = 16;
+        let prevSrcBottom = 0;
+        let cursorX = 24;
+        let rowH = 0;
+
+        srcItems.forEach((src, idx) => {
+          const clone = JSON.parse(JSON.stringify(src));
+          const assignIds = (node, pId) => {
+            node.id = createId(`acorn_${vk}_${idx}`);
+            node.parentId = pId;
+            node.children = node.children || [];
+            node.children.forEach(ch => assignIds(ch, node.id));
+          };
+          assignIds(clone, tgtView.id);
+          if (clone.viewSyncId && prevVis[clone.viewSyncId] !== undefined) {
+            clone.visible = prevVis[clone.viewSyncId];
+          }
+
+          const isEdge = (src.x || 0) <= 14 && ((src.x || 0) + (src.width || 0)) >= srcW - 14;
+          if (isEdge) {
+            clone.x = 0;
+            clone.width = tgtW;
+            clone.y = tgtW < srcW ? Math.max(cursorY, src.y || 0) : (src.y || 0);
+            if (tgtW < srcW) {
+              cursorY = clone.y + (clone.height || 64) + 16;
+              prevSrcBottom = (src.y || 0) + (src.height || 64);
+            }
+          } else if (tgtW < srcW) {
+            clone.x = 16;
+            clone.y = (src.y || 0) >= prevSrcBottom ? Math.max(cursorY, src.y || 0) : cursorY;
+            clone.width = Math.min(tgtW - 32, Math.max(120, clone.width || 240));
+            cursorY = clone.y + (clone.height || 120) + 16;
+            prevSrcBottom = Math.max(prevSrcBottom, (src.y || 0) + (src.height || 120));
+          } else if (srcW <= 640) {
+            const w = Math.min(Math.round((tgtW - 64) / 2), Math.max(220, clone.width || 280));
+            if (cursorX + w > tgtW - 24) {
+              cursorX = 24;
+              cursorY += rowH + 20;
+              rowH = 0;
+            }
+            clone.x = cursorX;
+            clone.y = cursorY;
+            clone.width = w;
+            cursorX += w + 20;
+            rowH = Math.max(rowH, clone.height || 120);
+          } else {
+            const sx = tgtW / srcW;
+            clone.x = Math.round((src.x || 0) * sx);
+            clone.width = Math.round((src.width || 160) * sx);
+            clone.y = src.y || 0;
+          }
+
+          syncLeafChildSize(clone);
+          nextChildren.push(clone);
+        });
+
+        tgtView.children = nextChildren;
+        tgtView.height = Math.max(DEFAULT_VIEW_HEIGHT, ...nextChildren.map(c => (c.y || 0) + (c.height || 120) + 32));
+      }
+    }
+    recordHistory(`Synced all PAGES from ${VIEWPORTS[sourceViewKey].shortLabel}`);
+  }
+
+  function createPageAcorn(name) {
+    const page = addPageAcornToProject(project, name);
+    state.focusStack = [page.id];
+    state.selectedIds = [];
+    resetHistory(`Created ${page.name}`);
+    notify("page-create");
+    return page;
+  }
+
+  function deletePageAcorn(pageId) {
+    const ok = deletePageAcornFromProject(project, pageId);
+    if (!ok) return false;
+    if (state.focusStack[0] === pageId) {
+      state.focusStack = state.pages.length > 0 ? [state.pages[0].id] : [];
+    }
+    state.selectedIds = [];
+    notify("page-delete");
+    return true;
+  }
+
+  function saveSelectedAsComponent() {
+    if (state.selectedIds.length !== 1) return null;
+    const l = findLayerById(state.selectedIds[0]);
+    if (!l) return null;
+    if (!l.syncId) l.syncId = createId("sync");
+    l.syncEnabled = true;
+    const tpl = JSON.parse(JSON.stringify(l));
+    const idx = project.components.findIndex(c => c.syncId === l.syncId);
+    if (idx !== -1) project.components[idx] = tpl;
+    else project.components.push(tpl);
+    state.leftTab = "components";
+    notify("component-save");
+    return tpl;
+  }
+
+  function insertComponent(syncId) {
+    const sc = getCurrentScopeAcorn();
+    if (!sc) return null;
+    const tpl = project.components.find(c => c.syncId === syncId);
+    if (!tpl) return null;
+    const inst = JSON.parse(JSON.stringify(tpl));
+    const assignIds = (node, pId) => {
+      node.id = createId("acorn");
+      node.parentId = pId;
+      node.children = node.children || [];
+      node.children.forEach(ch => assignIds(ch, node.id));
+    };
+    assignIds(inst, sc.id);
+    inst.viewSyncId = createId("vs");
+    inst.zIndex = getLayers().length + 1;
+    syncLeafChildSize(inst);
+    getLayers().push(inst);
+    syncAddAcornToOtherViews(inst, sc);
+    state.selectedIds = [inst.id];
+    recordHistory(`Inserted synced ${inst.name}`);
+    return inst;
+  }
+
+  function unlinkSelectedAcorn() {
+    const l = findLayerById(state.selectedIds[0]);
+    if (!l) return false;
+    delete l.syncId;
+    delete l.syncEnabled;
+    recordHistory(`Unlinked ${l.name}`);
+    return true;
+  }
+
+  function toggleScopeAcornSync() {
+    const sc = getCurrentScopeAcorn();
+    if (!sc || !sc.syncId) return false;
+    sc.syncEnabled = sc.syncEnabled === false;
+    if (sc.syncEnabled) syncComponentInstances(sc);
+    notify("scope-sync");
+    return true;
+  }
+
+  function buildResponsiveSiteAnalysis() {
+    const page = getCurrentPageAcorn() || state.pages[0];
+    const normView = getViewAcorn(page, "normal");
+    const list = normView ? (normView.children || []) : getLayers();
+    const items = list.map(layer => ({ layer, ...inferAcornResponsiveRule(layer, page) }));
+    const rowClusters = [];
+    for (const it of items) {
+      const norm = it.samples.find(s => s.vp === "normal");
+      const mob = it.samples.find(s => s.vp === "mobile");
+      if (!norm || !mob || !norm.visible || !mob.visible) continue;
+      const yc = norm.y + norm.height / 2;
+      let cl = rowClusters.find(c => Math.abs(c.yc - yc) < 36);
+      if (!cl) {
+        cl = { yc, items: [] };
+        rowClusters.push(cl);
+      }
+      cl.items.push({ it, norm, mob });
+    }
+    return { scope: page, items, reflowRows: rowClusters.filter(c => c.items.length >= 2), flatCount: getFlatContentNodes(list).length };
+  }
+
+  resetHistory("Initial Canvas");
+
+  return {
+    state,
+    getCurrentPageAcorn,
+    getCurrentScopeAcorn,
+    getLayers,
+    setLayers,
+    findLayerById,
+    getActiveCanvasDimensions,
+    notify,
+    recordHistory,
+    jumpHistory,
+    loadProject,
+    addHtmlElementAcorn,
+    addBlankContainerAcorn,
+    addUploadedOrPastedImage,
+    nudgeSelectedBy,
+    moveLayerOrder,
+    nudgeLayerPriority,
+    dropLayerPriority,
+    alignSingleLayer,
+    alignSelected,
+    groupSelected,
+    ungroupSelected,
+    duplicateSelected,
+    deleteSelected,
+    syncAllPagesFromView,
+    syncComponentInstances,
+    syncAllActiveComponents,
+    createPageAcorn,
+    deletePageAcorn,
+    saveSelectedAsComponent,
+    insertComponent,
+    unlinkSelectedAcorn,
+    toggleScopeAcornSync,
+    buildResponsiveSiteAnalysis
+  };
+}

@@ -111,7 +111,7 @@ function containerHasInputs(node) {
   return false;
 }
 
-function renderNavNodeHtml(node, el, currentPageId, pageHrefMap, navigation, indent) {
+function renderNavNodeHtml(node, el, currentPageId, pageHrefMap, navigation, indent, ctx = null) {
   const cls = `oak-acorn acorn-${sanitizeClassId(node.id)} oak-nav`;
   const menus = navigation?.menus || [];
   const menu = menus.find(m => m.id === (el.menuId || navigation?.activeMenuId)) || menus[0] || {
@@ -157,6 +157,10 @@ ${indent}      </li>`;
   const ctaHtml = menu.cta?.label
     ? `\n${indent}    <a class="oak-nav-cta" href="${escapeHtml(resolveNavHref(menu.cta, pageHrefMap))}">${escapeHtml(menu.cta.label)}</a>`
     : "";
+  if (menu.includeThemeToggle && ctx) ctx.hasThemeToggle = true;
+  const themeToggleHtml = menu.includeThemeToggle
+    ? `\n${indent}    <button type="button" class="oak-nav-theme oak-theme-toggle" data-oak-theme-toggle="true" aria-label="Toggle dark mode">&#9790; Dark Mode</button>`
+    : "";
 
   const toggleLabel = mode === "drawer" ? "&#9776;" : "&middot;&middot;&middot;";
   const drawerCloseBtn = mode === "drawer"
@@ -169,7 +173,7 @@ ${indent}  <button type="button" class="oak-nav-toggle oak-nav-ovf-${navId}" ari
 ${indent}  <div class="oak-nav-panel oak-nav-panel-${navId}" id="nav-panel-${navId}">${drawerCloseBtn}
 ${indent}    <ul class="oak-nav-list">
 ${itemsHtml}
-${indent}    </ul>${ctaHtml}
+${indent}    </ul>${themeToggleHtml}${ctaHtml}
 ${indent}  </div>
 ${indent}</nav>`;
 }
@@ -205,7 +209,7 @@ function renderStaticNodeHtml(node, currentPageId, pageHrefMap, navigation, bund
       inner = `${indent}<${tag} class="${cls} oak-container" aria-label="${escapeHtml(node.name)}"${revealAttr}>\n${childrenHtml}\n${indent}</${tag}>`;
     }
   } else if (el.type === "nav") {
-    inner = renderNavNodeHtml(node, el, currentPageId, pageHrefMap, navigation, indent);
+    inner = renderNavNodeHtml(node, el, currentPageId, pageHrefMap, navigation, indent, ctx);
   } else if (el.type === "heading") {
     inner = `${indent}<h1 class="${cls}"${revealAttr}>${escapeHtml(el.text || "Heading")}</h1>`;
   } else if (el.type === "text") {
@@ -264,21 +268,25 @@ function renderStaticNodeHtml(node, currentPageId, pageHrefMap, navigation, bund
     const dis = el.disabled ? " disabled" : "";
     inner = `${indent}<input class="${cls}" type="range"${dis}${revealAttr} />`;
   } else if (el.type === "button") {
+    const variant = el.buttonVariant || "solid";
+    const btnCls = `${cls} oak-btn oak-btn--${escapeHtml(variant)}`;
+    const iconHtml = variant === "icon" ? `<span class="oak-btn-icon">${escapeHtml(el.icon || "✦")}</span> ` : "";
     const dl = el.downloadUrl ? bundler.bundleUrl(el.downloadUrl, el.name || "download") : null;
     if (dl) {
-      inner = `${indent}<a class="${cls} oak-btn" href="${escapeHtml(dl)}" download${revealAttr}>${escapeHtml(el.text || "Download")}</a>`;
+      inner = `${indent}<a class="${btnCls}" href="${escapeHtml(dl)}" download${revealAttr}>${iconHtml}${escapeHtml(el.text || "Download")}</a>`;
     } else if (linkHref) {
       const tgtAttr = el.target === "_blank" ? ' target="_blank" rel="noopener noreferrer"' : "";
-      inner = `${indent}<a class="${cls} oak-btn" href="${escapeHtml(linkHref)}"${tgtAttr}${revealAttr}>${escapeHtml(el.text || "Button")}</a>`;
+      inner = `${indent}<a class="${btnCls}" href="${escapeHtml(linkHref)}"${tgtAttr}${revealAttr}>${iconHtml}${escapeHtml(el.text || "Button")}</a>`;
     } else {
       const dis = el.disabled ? " disabled" : "";
-      const btnType = ctx.inForm ? "submit" : "button";
-      inner = `${indent}<button class="${cls} oak-btn" type="${btnType}"${dis}${revealAttr}>${escapeHtml(el.text || "Button")}</button>`;
+      const btnType = (variant === "submit" || ctx.inForm) ? "submit" : "button";
+      inner = `${indent}<button class="${btnCls}" type="${btnType}"${dis}${revealAttr}>${iconHtml}${escapeHtml(el.text || "Button")}</button>`;
     }
   } else if (el.type === "table") {
     const cols = el.columns || ["Col 1", "Col 2", "Col 3"];
     const rows = el.rows || [["Cell", "Cell", "Cell"]];
-    inner = `${indent}<table class="${cls} oak-table"${revealAttr}>\n${indent}  <thead><tr>${cols.map(c => `<th>${escapeHtml(c)}</th>`).join("")}</tr></thead>\n${indent}  <tbody>${rows.map(r => `<tr>${r.map(cell => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join("")}</tbody>\n${indent}</table>`;
+    const theme = el.tableTheme || "minimal";
+    inner = `${indent}<table class="${cls} oak-table oak-table--${escapeHtml(theme)}"${revealAttr}>\n${indent}  <thead><tr>${cols.map(c => `<th>${escapeHtml(c)}</th>`).join("")}</tr></thead>\n${indent}  <tbody>${rows.map(r => `<tr>${r.map(cell => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join("")}</tbody>\n${indent}</table>`;
   } else if (el.type === "accordion") {
     const items = Array.isArray(el.items) ? el.items : [];
     inner = `${indent}<div class="${cls} oak-accordion"${revealAttr}>\n${items.map(it => `${indent}  <details class="oak-acc-item"><summary>${escapeHtml(it.title)}</summary><p>${escapeHtml(it.body)}</p></details>`).join("\n")}\n${indent}</div>`;
@@ -451,7 +459,15 @@ function buildNodeRuleCss(node, baseW, parentLayoutMode = "freeform", vpKey = "n
     props.push(`font-weight: ${el.fontWeight || (el.type === "heading" ? "700" : "400")};`);
     props.push(`color: ${el.color || "var(--oak-fg)"};`);
   } else if (el.type === "button") {
-    props.push(`background: ${el.fill || "#2563eb"}; color: ${el.color || "#ffffff"}; border-radius: ${pxToRem(el.radius ?? 8)}; font-size: ${pxToRem(el.fontSize || 13)}; font-weight: ${el.fontWeight || 600}; display: flex; align-items: center; justify-content: center; text-decoration: none; border: none; cursor: pointer;`);
+    const variant = el.buttonVariant || "solid";
+    const baseFill = el.fill || "#2563eb";
+    const bgCss = variant === "outline" || variant === "ghost" ? "transparent" : baseFill;
+    const fgCss = variant === "outline" || variant === "ghost"
+      ? (el.color && el.color !== "#ffffff" ? el.color : baseFill)
+      : (el.color || "#ffffff");
+    const brdCss = variant === "outline" ? `2px solid ${baseFill}` : "none";
+    const radCss = pxToRem(variant === "pill" ? 999 : (el.radius ?? 8));
+    props.push(`background: ${bgCss}; color: ${fgCss}; border-radius: ${radCss}; font-size: ${pxToRem(el.fontSize || 13)}; font-weight: ${el.fontWeight || 600}; display: flex; align-items: center; justify-content: center; gap: 0.375rem; text-decoration: none; border: ${brdCss}; cursor: pointer;`);
   } else if (el.type === "image") {
     props.push(`object-fit: ${el.objectFit || "cover"}; object-position: ${el.objectPosition || "50% 50%"}; border-radius: ${pxToRem(el.radius || 0)};`);
     props.push(`filter: brightness(${el.brightness ?? 100}%) contrast(${el.contrast ?? 100}%) saturate(${el.saturate ?? 100}%);`);
@@ -514,6 +530,17 @@ const BASE_STYLESHEET = [
   ".oak-table { border-collapse: collapse; background: #fff; border: 1px solid #cbd5e1; font-size: 0.75rem; }",
   ".oak-table th, .oak-table td { border: 1px solid #e2e8f0; padding: 0.375rem 0.625rem; text-align: left; }",
   ".oak-table th { background: #f8fafc; }",
+  ".oak-table--striped tbody tr:nth-child(even) { background: #f8fafc; }",
+  ".oak-table--accent { border-color: #93c5fd; }",
+  ".oak-table--accent th { background: #2563eb; color: #ffffff; border-color: #1d4ed8; }",
+  ".oak-table--accent tbody tr:nth-child(even) { background: #eff6ff; }",
+  ".oak-table--dark { background: #18181b; color: #e4e4e7; border-color: #3f3f46; }",
+  ".oak-table--dark th { background: #27272a; color: #ffffff; border-color: #3f3f46; }",
+  ".oak-table--dark td { border-color: #3f3f46; }",
+  ".oak-table--dark tbody tr:nth-child(even) { background: #202024; }",
+  ".oak-table--bordered { border: 2px solid #475569; }",
+  ".oak-table--bordered th, .oak-table--bordered td { border: 1px solid #64748b; }",
+  ".oak-nav-theme { border: 1px solid var(--oak-border); background: var(--oak-surface); color: var(--oak-fg); border-radius: 999px; padding: 0.375rem 0.75rem; font-size: 0.75rem; font-weight: 600; cursor: pointer; min-height: 44px; white-space: nowrap; }",
   ".oak-link-wrap { display: contents; }",
   ".oak-form-status { margin-top: 0.5rem; padding: 0.5rem 0.75rem; border-radius: 0.375rem; background: #dcfce7; color: #166534; font-size: 0.8125rem; }",
   "/* Hover & Scroll Reveal */",

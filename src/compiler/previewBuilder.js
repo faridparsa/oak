@@ -260,6 +260,19 @@ export function buildPreviewTabHtml(project, startPageId = null) {
       }
       el.appendChild(listWrap);
 
+      if (menu.includeThemeToggle) {
+        const tbtn = document.createElement("button");
+        tbtn.type = "button";
+        tbtn.className = "oak-theme-toggle";
+        tbtn.textContent = document.documentElement.classList.contains("oak-dark") ? "☀ Light Mode" : "☾ Dark Mode";
+        tbtn.style.cssText = "border:1px solid var(--oak-border);background:var(--oak-surface);color:var(--oak-fg);border-radius:999px;padding:6px 11px;font-size:11.5px;font-weight:600;cursor:pointer;min-height:36px;";
+        tbtn.onclick = () => {
+          const dark = document.documentElement.classList.toggle("oak-dark");
+          tbtn.textContent = dark ? "☀ Light Mode" : "☾ Dark Mode";
+        };
+        el.appendChild(tbtn);
+      }
+
       if (menu.cta && menu.cta.label) {
         const cta = document.createElement("button");
         cta.type = "button";
@@ -442,23 +455,41 @@ export function buildPreviewTabHtml(project, startPageId = null) {
       } else if (node.type === "range") {
         el.innerHTML = '<input type="range" style="width:100%;" />';
       } else if (node.type === "button") {
+        const variant = node.buttonVariant || "solid";
+        const baseFill = node.fill || "#2563eb";
         const btn = document.createElement("button");
-        btn.textContent = node.text || "Button";
-        btn.style.cssText = "width:100%;height:100%;border:none;cursor:pointer;background:" + (node.fill || "#2563eb") + ";color:" + (node.color || "#fff") + ";border-radius:" + (node.radius ?? 8) + "px;font-size:" + (node.fontSize || 13) + "px;font-weight:600;font-family:inherit;";
+        btn.type = variant === "submit" ? "submit" : "button";
+        const iconSpan = variant === "icon" ? ('<span style="margin-right:6px;">' + escapeHtml(node.icon || "✦") + '</span>') : "";
+        btn.innerHTML = iconSpan + escapeHtml(node.text || "Button");
+        const bgCol = variant === "outline" || variant === "ghost" ? "transparent" : baseFill;
+        const txtCol = variant === "outline" || variant === "ghost"
+          ? (node.color && node.color !== "#ffffff" ? node.color : baseFill)
+          : (node.color || "#fff");
+        const brdCss = variant === "outline" ? ("2px solid " + baseFill) : "none";
+        const radPx = variant === "pill" ? 999 : (node.radius ?? 8);
+        btn.style.cssText = "width:100%;height:100%;border:" + brdCss + ";cursor:pointer;background:" + bgCol + ";color:" + txtCol + ";border-radius:" + radPx + "px;font-size:" + (node.fontSize || 13) + "px;font-weight:" + (node.fontWeight || 600) + ";font-family:inherit;display:flex;align-items:center;justify-content:center;";
         if (!node.linkTo) {
           btn.onclick = (e) => {
             const parentForm = el.closest("form");
-            if (parentForm) return;
+            if (parentForm || variant === "submit") return;
             e.stopPropagation();
             showToast("Action triggered!");
           };
         }
         el.appendChild(btn);
       } else if (node.type === "table") {
-        el.style.background = "#fff"; el.style.border = "1px solid #cbd5e1"; el.style.borderRadius = "6px"; el.style.overflow = "auto";
+        const theme = node.tableTheme || "minimal";
+        const tm = {
+          minimal:  { bg: "#ffffff", text: "#334155", thBg: "#f8fafc", thText: "#0f172a", border: "#e2e8f0", stripe: "#ffffff", outer: "1px solid #cbd5e1" },
+          striped:  { bg: "#ffffff", text: "#1e293b", thBg: "#f1f5f9", thText: "#0f172a", border: "#e2e8f0", stripe: "#f8fafc", outer: "1px solid #cbd5e1" },
+          accent:   { bg: "#ffffff", text: "#1e293b", thBg: "#2563eb", thText: "#ffffff", border: "#dbeafe", stripe: "#eff6ff", outer: "1px solid #93c5fd" },
+          dark:     { bg: "#18181b", text: "#e4e4e7", thBg: "#27272a", thText: "#ffffff", border: "#3f3f46", stripe: "#202024", outer: "1px solid #3f3f46" },
+          bordered: { bg: "#ffffff", text: "#18181b", thBg: "#e2e8f0", thText: "#0f172a", border: "#64748b", stripe: "#ffffff", outer: "2px solid #475569" }
+        }[theme] || { bg: "#ffffff", text: "#334155", thBg: "#f8fafc", thText: "#0f172a", border: "#e2e8f0", stripe: "#ffffff", outer: "1px solid #cbd5e1" };
+        el.style.background = tm.bg; el.style.border = tm.outer; el.style.borderRadius = (node.radius ?? 6) + "px"; el.style.overflow = "auto";
         const cols = node.columns || ["Col 1", "Col 2", "Col 3"];
         const rows = node.rows || [["Cell", "Cell", "Cell"]];
-        el.innerHTML = '<table style="width:100%;height:100%;border-collapse:collapse;font-size:12px;color:#334155;"><tr>' + cols.map(h => '<th style="border:1px solid #e2e8f0;background:#f8fafc;padding:6px 10px;text-align:left;">' + escapeHtml(h) + '</th>').join("") + '</tr>' + rows.map(r => '<tr>' + r.map(cell => '<td style="border:1px solid #e2e8f0;padding:6px 10px;">' + escapeHtml(cell) + '</td>').join("") + '</tr>').join("") + '</table>';
+        el.innerHTML = '<table class="oak-table oak-table--' + escapeHtml(theme) + '" style="width:100%;height:100%;border-collapse:collapse;font-size:12px;color:' + tm.text + ';"><tr>' + cols.map(h => '<th style="border:1px solid ' + tm.border + ';background:' + tm.thBg + ';color:' + tm.thText + ';padding:6px 10px;text-align:left;">' + escapeHtml(h) + '</th>').join("") + '</tr>' + rows.map((r, ri) => '<tr style="background:' + (ri % 2 === 1 ? tm.stripe : tm.bg) + ';">' + r.map(cell => '<td style="border:1px solid ' + tm.border + ';padding:6px 10px;">' + escapeHtml(cell) + '</td>').join("") + '</tr>').join("") + '</table>';
       } else if (node.type === "accordion") {
         el.style.background = node.fill || "var(--oak-bg)";
         el.style.color = node.color || "var(--oak-fg)";

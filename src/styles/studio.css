@@ -140,7 +140,8 @@ header {
 .flyout button:hover { background: var(--accent); color: #fff; }
 .tool-sep { width: 24px; height: 1px; background: var(--border); margin: 3px 0; }
 
-.swatch-box { margin-top: auto; padding-bottom: 6px; position: relative; width: 34px; height: 38px; }
+.swatch-wrap { margin-top: auto; padding-bottom: 6px; }
+.swatch-box { position: relative; width: 34px; height: 38px; cursor: pointer; }
 .swatch-bg {
   position: absolute; right: 2px; bottom: 4px; width: 18px; height: 18px;
   border-radius: 4px; border: 1.5px solid #fff; cursor: pointer;
@@ -150,6 +151,31 @@ header {
   border-radius: 4px; border: 1.5px solid #fff; cursor: pointer; z-index: 2;
   box-shadow: 0 2px 6px rgba(0,0,0,0.5);
 }
+.swatch-fg.active-swatch, .swatch-bg.active-swatch { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.color-flyout {
+  top: auto;
+  bottom: 0;
+  left: 42px;
+  min-width: 248px;
+  padding: 10px;
+  gap: 8px;
+}
+.clr-head { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--text); }
+.clr-row { display: flex; align-items: center; gap: 6px; }
+.clr-divider { height: 1px; background: var(--border); margin: 2px 0; }
+.clr-sub { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+.clr-swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
+.clr-chip { width: 100%; height: 20px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.28); padding: 0; cursor: pointer; }
+.clr-chip:hover { transform: scale(1.1); }
+.clr-status { font-size: 10.5px; color: #fde68a; background: rgba(234,179,8,0.12); border: 1px solid rgba(234,179,8,0.4); border-radius: 5px; padding: 4px 6px; }
+
+.table-flyout { min-width: 210px; padding: 8px; gap: 8px; }
+.tbl-picker-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; font-weight: 600; color: var(--text); }
+.tbl-picker-head select { background: var(--bg-app); border: 1px solid var(--border); color: var(--text); border-radius: 4px; padding: 2px 4px; font-size: 10.5px; }
+.tbl-grid-cells { display: grid; grid-template-columns: repeat(8, 20px); gap: 3px; user-select: none; }
+.tbl-cell { width: 20px; height: 20px; border-radius: 3px; border: 1px solid var(--border-light); background: var(--bg-app); cursor: pointer; padding: 0; }
+.tbl-cell.active { background: var(--accent-soft); border-color: var(--accent); }
 
 .panel {
   background: var(--bg-panel); border-right: 1px solid var(--border);

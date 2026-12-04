@@ -105,6 +105,9 @@ function renderNavVisual(targetEl, node, ctx = {}) {
   const ctaHtml = menu.cta?.label
     ? `<span style="background:#2563eb;color:#fff;padding:5px 10px;border-radius:6px;font-size:11.5px;font-weight:600;white-space:nowrap;text-align:center;">${escapeHtml(menu.cta.label)}</span>`
     : "";
+  const themeHtml = menu.includeThemeToggle
+    ? `<span class="oak-nav-theme-pill" style="background:#27272a;color:#f4f4f5;padding:4px 9px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;">&#9790; Dark</span>`
+    : "";
 
   targetEl.innerHTML = `
     <span class="oak-nav-brand-text" style="font-weight:700;font-size:${Math.max(13, (node.fontSize || 13) + 1)}px;color:${fg};white-space:nowrap;">${escapeHtml(menu.brandLabel || "oak Site")}</span>
@@ -112,6 +115,7 @@ function renderNavVisual(targetEl, node, ctx = {}) {
       ${linksHtml}
       ${overflowBadge}
     </div>
+    ${themeHtml}
     ${ctaHtml}
   `;
 }
@@ -256,23 +260,42 @@ export function applyHtmlNodeVisual(targetEl, node, ctx = {}) {
     targetEl.style.padding = "0 6px";
     targetEl.innerHTML = `<div style="width:100%;height:4px;background:#cbd5e1;border-radius:999px;position:relative;"><div style="width:50%;height:100%;background:${escapeHtml(node.fill || "#2563eb")};border-radius:999px;"></div><div style="width:14px;height:14px;background:#2563eb;border:2px solid #fff;border-radius:50%;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);box-shadow:0 1px 4px rgba(0,0,0,0.3);"></div></div>`;
   } else if (node.type === "button") {
-    targetEl.style.background = node.fill || "#2563eb";
-    targetEl.style.color = node.color || "#fff";
-    targetEl.style.borderRadius = (node.radius ?? 8) + "px";
+    const variant = node.buttonVariant || "solid";
+    const baseFill = node.fill || "#2563eb";
+    const textCol = variant === "outline" || variant === "ghost"
+      ? (node.color && node.color !== "#ffffff" ? node.color : baseFill)
+      : (node.color || "#fff");
+    targetEl.style.background = variant === "outline" || variant === "ghost" ? "transparent" : baseFill;
+    targetEl.style.color = textCol;
+    targetEl.style.border = variant === "outline" ? `2px solid ${baseFill}` : "none";
+    targetEl.style.borderRadius = (variant === "pill" ? 999 : (node.radius ?? 8)) + "px";
     targetEl.style.display = "flex";
     targetEl.style.alignItems = "center";
     targetEl.style.justifyContent = "center";
+    targetEl.style.gap = "6px";
     targetEl.style.fontSize = (node.fontSize || 13) + "px";
     targetEl.style.fontWeight = node.fontWeight || "600";
-    targetEl.textContent = node.text || "Button";
+    const iconHtml = variant === "icon" && (node.icon || "✦")
+      ? `<span class="oak-btn-icon">${escapeHtml(node.icon || "✦")}</span>`
+      : "";
+    targetEl.innerHTML = `${iconHtml}<span class="oak-btn-text">${escapeHtml(node.text || "Button")}</span>`;
   } else if (node.type === "table") {
-    targetEl.style.background = "#ffffff";
-    targetEl.style.border = "1px solid #cbd5e1";
-    targetEl.style.borderRadius = "6px";
+    const theme = node.tableTheme || "minimal";
+    const themeMap = {
+      minimal:  { bg: "#ffffff", text: "#334155", thBg: "#f8fafc", thText: "#0f172a", border: "#e2e8f0", stripe: "#ffffff",  outerBorder: "1px solid #cbd5e1" },
+      striped:  { bg: "#ffffff", text: "#1e293b", thBg: "#f1f5f9", thText: "#0f172a", border: "#e2e8f0", stripe: "#f8fafc",  outerBorder: "1px solid #cbd5e1" },
+      accent:   { bg: "#ffffff", text: "#1e293b", thBg: "#2563eb", thText: "#ffffff", border: "#dbeafe", stripe: "#eff6ff",  outerBorder: "1px solid #93c5fd" },
+      dark:     { bg: "#18181b", text: "#e4e4e7", thBg: "#27272a", thText: "#ffffff", border: "#3f3f46", stripe: "#202024",  outerBorder: "1px solid #3f3f46" },
+      bordered: { bg: "#ffffff", text: "#18181b", thBg: "#e2e8f0", thText: "#0f172a", border: "#64748b", stripe: "#ffffff",  outerBorder: "2px solid #475569" }
+    };
+    const t = themeMap[theme] || themeMap.minimal;
+    targetEl.style.background = t.bg;
+    targetEl.style.border = t.outerBorder;
+    targetEl.style.borderRadius = (node.radius ?? 6) + "px";
     targetEl.style.overflow = "hidden";
     const cols = node.columns || ["Col 1", "Col 2", "Col 3"];
     const rows = node.rows || [["Cell", "Cell", "Cell"]];
-    targetEl.innerHTML = `<table style="width:100%;height:100%;border-collapse:collapse;font-size:11px;color:#334155;"><tr>${cols.map(h => `<th style="border:1px solid #e2e8f0;background:#f8fafc;padding:4px 8px;text-align:left;">${escapeHtml(h)}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(cell => `<td style="border:1px solid #e2e8f0;padding:4px 8px;">${escapeHtml(cell)}</td>`).join("")}</tr>`).join("")}</table>`;
+    targetEl.innerHTML = `<table class="oak-table oak-table--${escapeHtml(theme)}" style="width:100%;height:100%;border-collapse:collapse;font-size:11px;color:${t.text};"><tr>${cols.map(h => `<th style="border:1px solid ${t.border};background:${t.thBg};color:${t.thText};padding:4px 8px;text-align:left;">${escapeHtml(h)}</th>`).join("")}</tr>${rows.map((r, ri) => `<tr style="background:${ri % 2 === 1 ? t.stripe : t.bg};">${r.map(cell => `<td style="border:1px solid ${t.border};padding:4px 8px;">${escapeHtml(cell)}</td>`).join("")}</tr>`).join("")}</table>`;
   } else if (node.type === "accordion") {
     const items = Array.isArray(node.items) ? node.items : [];
     targetEl.style.background = node.fill || "#ffffff";
@@ -283,7 +306,7 @@ export function applyHtmlNodeVisual(targetEl, node, ctx = {}) {
     targetEl.style.padding = "6px 10px";
     targetEl.innerHTML = items.map((it, idx) => `
       <div style="border-bottom:${idx < items.length - 1 ? "1px solid #e2e8f0" : "none"};padding:6px 0;">
-        <div style="display:flex;justify-content:space-between;font-weight:600;font-size:12px;"><span>${escapeHtml(it.title)}</span><span>&#9662;</span></div>
+        <div style="display:flex;justify-content:space-between;font-weight:600;font-size:12px;"><span class="oak-acc-title-${idx}">${escapeHtml(it.title)}</span><span>&#9662;</span></div>
         ${idx === 0 ? `<div style="font-size:11px;color:#64748b;margin-top:3px;">${escapeHtml(it.body)}</div>` : ""}
       </div>
     `).join("");
@@ -324,7 +347,7 @@ export function applyHtmlNodeVisual(targetEl, node, ctx = {}) {
     targetEl.style.gap = "6px";
     targetEl.style.fontSize = (node.fontSize || 12) + "px";
     targetEl.style.fontWeight = "600";
-    targetEl.innerHTML = `<span>&#9790;</span><span>${escapeHtml(node.text || "Dark Mode")}</span>`;
+    targetEl.innerHTML = `<span>&#9790;</span><span class="oak-theme-text">${escapeHtml(node.text || "Dark Mode")}</span>`;
   } else if (node.type === "product") {
     const variants = Array.isArray(node.variants) ? node.variants : [];
     targetEl.style.background = node.fill || "#ffffff";
@@ -338,7 +361,7 @@ export function applyHtmlNodeVisual(targetEl, node, ctx = {}) {
       <div style="flex:1;min-height:100px;background:url('${escapeHtml(node.src || "")}') center/cover no-repeat;"></div>
       <div style="padding:10px;display:flex;flex-direction:column;gap:5px;">
         <div style="display:flex;justify-content:space-between;font-weight:700;font-size:13px;">
-          <span>${escapeHtml(node.title || "Product")}</span>
+          <span class="oak-prod-title">${escapeHtml(node.title || "Product")}</span>
           <span>${escapeHtml(node.currency || "$")}${Number(node.price ?? 0)}</span>
         </div>
         ${variants.length ? `<div style="font-size:10.5px;color:#64748b;">${variants.map(v => escapeHtml(v)).join(" · ")}</div>` : ""}

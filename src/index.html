@@ -60,6 +60,42 @@
       <button class="tool-btn" id="tool-pan" title="Hand / Move Canvas (H)">&#9995;</button>
       <div class="tool-sep"></div>
 
+      <!-- Navigation Flyout (ordered above Text & Typography) -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-nav" title="Navigation (Top Navbar, Vertical Sidebar, Footer Nav)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6"/>
+            <line x1="3" y1="12" x2="21" y2="12"/>
+            <line x1="3" y1="18" x2="15" y2="18"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
+        <div class="flyout" id="fly-nav">
+          <button data-add-nav="top-bar">Top Navbar</button>
+          <button data-add-nav="sidebar">Vertical Sidebar Nav</button>
+          <button data-add-nav="footer">Footer Nav</button>
+        </div>
+      </div>
+
+      <!-- Interactive Widgets & Light Commerce Flyout (ordered above Text & Typography) -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-widgets" title="Interactive Widgets &amp; Store (Accordion, Before/After, Carousel, Product)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="8" height="8" rx="1.5"/>
+            <rect x="13" y="3" width="8" height="8" rx="1.5"/>
+            <rect x="3" y="13" width="8" height="8" rx="1.5"/>
+            <path d="M17 13v8M13 17h8"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
+        <div class="flyout" id="fly-widgets">
+          <button data-add-el="accordion">Accordion / FAQ</button>
+          <button data-add-el="beforeafter">Before / After Slider</button>
+          <button data-add-el="carousel">Image Carousel</button>
+          <button data-add-el="product">Product Card + Bag</button>
+        </div>
+      </div>
+
       <!-- Typography Flyout -->
       <div class="tool-wrap">
         <button class="tool-btn" data-flyout="fly-text" title="Text &amp; Typography (Heading, Paragraph, Link, List, Quote, Code)">T<span class="tool-corner"></span></button>
@@ -119,55 +155,48 @@
         </div>
       </div>
 
-      <!-- Quick HTML Buttons -->
-      <button class="tool-btn" data-add-el="button" title="Button &lt;button&gt;" style="font-size:10px;font-weight:700;">Btn</button>
-      <button class="tool-btn" data-add-el="navlink" title="Link &lt;a&gt;" style="font-size:12px;">&#128279;</button>
-      <button class="tool-btn" data-add-el="table" title="Table &lt;table&gt;" style="font-size:12px;">&#9638;</button>
-
-      <!-- Navigation Flyout -->
+      <!-- Buttons Flyout (Variants & Theme Toggle) -->
       <div class="tool-wrap">
-        <button class="tool-btn" data-flyout="fly-nav" title="Navigation (Top Navbar, Vertical Sidebar, Footer Nav)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="3" y1="6" x2="21" y2="6"/>
-            <line x1="3" y1="12" x2="21" y2="12"/>
-            <line x1="3" y1="18" x2="15" y2="18"/>
-          </svg>
-          <span class="tool-corner"></span>
-        </button>
-        <div class="flyout" id="fly-nav">
-          <button data-add-nav="top-bar">Top Navbar</button>
-          <button data-add-nav="sidebar">Vertical Sidebar Nav</button>
-          <button data-add-nav="footer">Footer Nav</button>
+        <button class="tool-btn" data-flyout="fly-buttons" title="Buttons &amp; Theme Toggle" style="font-size:10px;font-weight:700;">Btn<span class="tool-corner"></span></button>
+        <div class="flyout" id="fly-buttons">
+          <button data-add-el="button" data-btn-variant="solid">Primary Button (Solid)</button>
+          <button data-add-el="button" data-btn-variant="outline">Outline Button</button>
+          <button data-add-el="button" data-btn-variant="ghost">Ghost / Minimal Button</button>
+          <button data-add-el="button" data-btn-variant="pill">Pill CTA Button</button>
+          <button data-add-el="button" data-btn-variant="icon">Icon + Label Button</button>
+          <button data-add-el="button" data-btn-variant="submit">Form Submit Button</button>
+          <div style="height:1px;background:var(--border);margin:2px 4px;"></div>
+          <button data-add-el="themetoggle">Dark / Light Mode Toggle</button>
         </div>
       </div>
 
-      <!-- Interactive Widgets & Light Commerce Flyout -->
+      <!-- Table Grid Picker & Theme Flyout -->
       <div class="tool-wrap">
-        <button class="tool-btn" data-flyout="fly-widgets" title="Interactive Widgets &amp; Store (Accordion, Before/After, Carousel, Theme Toggle, Product)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="3" width="8" height="8" rx="1.5"/>
-            <rect x="13" y="3" width="8" height="8" rx="1.5"/>
-            <rect x="3" y="13" width="8" height="8" rx="1.5"/>
-            <path d="M17 13v8M13 17h8"/>
-          </svg>
-          <span class="tool-corner"></span>
-        </button>
-        <div class="flyout" id="fly-widgets">
-          <button data-add-el="accordion">Accordion / FAQ</button>
-          <button data-add-el="beforeafter">Before / After Slider</button>
-          <button data-add-el="carousel">Image Carousel</button>
-          <button data-add-el="themetoggle">Theme Toggle</button>
-          <button data-add-el="product">Product Card + Bag</button>
+        <button class="tool-btn" data-flyout="fly-table" title="Table Grid Picker &amp; Themes" style="font-size:12px;">&#9638;<span class="tool-corner"></span></button>
+        <div class="flyout table-flyout" id="fly-table">
+          <div class="tbl-picker-head">
+            <span id="tbl-grid-label">2 &times; 3 Table</span>
+            <select id="tbl-picker-theme" title="Table Theme">
+              <option value="minimal">Clean Minimal</option>
+              <option value="striped">Striped Rows</option>
+              <option value="accent">Header Accent</option>
+              <option value="dark">Dark Slate</option>
+              <option value="bordered">Bordered Classic</option>
+            </select>
+          </div>
+          <div class="tbl-grid-cells" id="tbl-grid-cells"></div>
         </div>
       </div>
 
       <input type="file" id="photo-upload" accept="image/*" style="display:none" />
 
-      <!-- Foreground / Background Swatch -->
-      <div class="swatch-box" title="Foreground / Background Color (Click to change)">
-        <div class="swatch-bg" id="swatch-bg" style="background:#ffffff;"></div>
-        <div class="swatch-fg" id="swatch-fg" style="background:#2563eb;"></div>
-        <input type="color" id="swatch-picker" style="display:none" />
+      <!-- Foreground / Background Swatch + Color Palette & Mixer -->
+      <div class="tool-wrap swatch-wrap">
+        <div class="swatch-box" id="swatch-box" title="Foreground / Background Color &amp; Mixer (Click to open)">
+          <div class="swatch-bg" id="swatch-bg" style="background:#ffffff;"></div>
+          <div class="swatch-fg" id="swatch-fg" style="background:#2563eb;"></div>
+        </div>
+        <div class="flyout color-flyout" id="fly-colors"></div>
       </div>
     </nav>
 

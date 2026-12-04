@@ -1,4 +1,5 @@
 import {
+  COMPOSITE_EDITABLE_TYPES,
   DEFAULT_CHILD_SIZING,
   DEFAULT_CONTAINER_LAYOUT,
   DEFAULT_RULER_ENABLED,
@@ -226,13 +227,15 @@ const NON_LAYOUT_HTML_KEYS = new Set([
   "href", "target", "downloadUrl", "required", "disabled", "menuId",
   "brightness", "contrast", "saturate", "shadow", "linkTo", "columns", "rows",
   "hoverEffect", "scrollReveal", "items", "beforeSrc", "afterSrc", "beforeLabel", "afterLabel",
-  "slides", "title", "price", "currency", "variants", "checkoutUrl"
+  "slides", "title", "price", "currency", "variants", "checkoutUrl",
+  "buttonVariant", "icon", "tableTheme"
 ]);
 
 const STYLE_COPY_KEYS = [
   "fill", "color", "fontFamily", "fontSize", "fontWeight", "textAlign",
   "lineHeight", "letterSpacing", "borderWidth", "borderColor", "radius",
-  "boxShadow", "opacity", "overflow", "hoverEffect", "scrollReveal"
+  "boxShadow", "opacity", "overflow", "hoverEffect", "scrollReveal",
+  "buttonVariant", "tableTheme"
 ];
 
 /**
@@ -254,6 +257,7 @@ export function createStudioState(initialProject = null, onChange = null) {
     pageExpandMode: "scroll",
     activeTool: "select",
     pendingElementType: null,
+    pendingElementOverrides: null,
     showGrid: project.settings?.showGrid !== false,
     snapEnabled: project.settings?.snapEnabled !== false,
     rulerEnabled: Boolean(project.settings?.rulerEnabled ?? DEFAULT_RULER_ENABLED),
@@ -703,7 +707,8 @@ export function createStudioState(initialProject = null, onChange = null) {
   function addHtmlElementAcorn(type, opts = {}) {
     const sc = getCurrentScopeAcorn();
     if (!sc) return null;
-    const htmlNode = createHtmlElementNode(type, opts.overrides || {}, state.fgColor);
+    const mergedOverrides = { ...(state.pendingElementOverrides || {}), ...(opts.overrides || {}) };
+    const htmlNode = createHtmlElementNode(type, mergedOverrides, state.fgColor);
     const width = opts.isClick ? htmlNode.width : (opts.width ?? htmlNode.width);
     const height = opts.isClick ? htmlNode.height : (opts.height ?? htmlNode.height);
     const wrapper = wrapInLeafAcorn(htmlNode, sc, {
@@ -717,9 +722,239 @@ export function createStudioState(initialProject = null, onChange = null) {
     syncAddAcornToOtherViews(wrapper, sc);
     state.selectedIds = [wrapper.id];
     state.pendingElementType = null;
+    state.pendingElementOverrides = null;
     state.activeTool = "select";
     recordHistory(`Added ${type}`);
     return wrapper;
+  }
+
+  function convertAcornToEditableContainer(acornOrId) {
+    const l = typeof acornOrId === "string" ? findLayerById(acornOrId) : acornOrId;
+    if (!l) return null;
+    const leaf = getLeafHtmlChild(l);
+    if (!leaf || !COMPOSITE_EDITABLE_TYPES.has(leaf.type)) return null;
+
+    const makeChild = (type, overrides = {}, opts = {}) => {
+      const htmlNode = createHtmlElementNode(type, overrides, state.fgColor);
+      return wrapInLeafAcorn(htmlNode, l, {
+        x: 0,
+        y: 0,
+        width: opts.width ?? htmlNode.width,
+        height: opts.height ?? htmlNode.height,
+        zIndex: opts.zIndex ?? 1,
+        linkTo: opts.linkTo || "",
+        sizing: opts.sizing || { widthMode: "fixed", heightMode: "fixed" }
+      });
+    };
+
+    let layout = { mode: "flex-col", padding: 12, gap: 10, alignItems: "stretch", justifyContent: "flex-start", gridCols: 2 };
+    const newChildren = [];
+    const innerW = Math.max(120, (l.width || 320) - 24);
+
+    if (leaf.type === "nav") {
+      const nav = ensureProjectNavigation(project);
+      const menu = nav.menus.find(m => m.id === (leaf.menuId || nav.activeMenuId)) || nav.menus[0];
+      const isVertical = menu?.orientation === "vertical";
+      layout = {
+        mode: isVertical ? "flex-col" : "flex-row",
+        padding: 10,
+        gap: 12,
+        alignItems: isVertical ? "stretch" : "center",
+        justifyContent: isVertical ? "flex-start" : "space-between",
+        gridCols: 2
+      };
+      newChildren.push(makeChild("heading", {
+        name: "Nav Brand",
+        text: menu?.brandLabel || "oak Site",
+        fontSize: 16,
+        fontWeight: "700",
+        color: leaf.color || "#18181b"
+      }, { width: 128, height: 30, zIndex: 1 }));
+      (menu?.items || []).forEach((it, idx) => {
+        newChildren.push(makeChild("navlink", {
+          name: it.label || `Nav Link ${idx + 1}`,
+          text: it.label || "Link",
+          fontSize: leaf.fontSize || 14,
+          fontWeight: leaf.fontWeight || "500",
+          color: leaf.color || "#18181b",
+          href: it.href || ""
+        }, { width: 76, height: 28, zIndex: idx + 2, linkTo: it.linkTo || "" }));
+      });
+      if (menu?.cta?.label) {
+        newChildren.push(makeChild("button", {
+          name: "Nav CTA",
+          text: menu.cta.label,
+          fill: state.fgColor,
+          color: "#ffffff",
+          radius: 6,
+          buttonVariant: "solid",
+          href: menu.cta.href || ""
+        }, { width: 112, height: 34, zIndex: newChildren.length + 1, linkTo: menu.cta.linkTo || "" }));
+      }
+      if (menu?.includeThemeToggle) {
+        newChildren.push(makeChild("themetoggle", {
+          name: "Nav Theme Toggle",
+          text: "Dark Mode"
+        }, { width: 112, height: 34, zIndex: newChildren.length + 1 }));
+      }
+    } else if (leaf.type === "accordion") {
+      const items = Array.isArray(leaf.items) && leaf.items.length
+        ? leaf.items
+        : [{ title: "Frequently Asked Question 1", body: "Add your detailed answer here." }];
+      items.forEach((it, idx) => {
+        newChildren.push(makeChild("heading", {
+          name: `FAQ Title ${idx + 1}`,
+          text: it.title || `Item ${idx + 1}`,
+          fontSize: 14,
+          fontWeight: "600",
+          color: leaf.color || "#18181b"
+        }, { width: innerW, height: 26, zIndex: newChildren.length + 1, sizing: { widthMode: "fill", heightMode: "fixed" } }));
+        newChildren.push(makeChild("text", {
+          name: `FAQ Answer ${idx + 1}`,
+          text: it.body || "",
+          fontSize: 12,
+          color: "#475569"
+        }, { width: innerW, height: 36, zIndex: newChildren.length + 1, sizing: { widthMode: "fill", heightMode: "fixed" } }));
+      });
+    } else if (leaf.type === "beforeafter") {
+      layout = { mode: "flex-row", padding: 8, gap: 8, alignItems: "stretch", justifyContent: "space-between", gridCols: 2 };
+      const halfW = Math.max(80, Math.round((innerW - 8) / 2));
+      const imgH = Math.max(96, (l.height || 220) - 44);
+      newChildren.push(makeChild("image", {
+        name: leaf.beforeLabel || "Before",
+        src: leaf.beforeSrc || "",
+        alt: leaf.beforeLabel || "Before"
+      }, { width: halfW, height: imgH, zIndex: 1 }));
+      newChildren.push(makeChild("image", {
+        name: leaf.afterLabel || "After",
+        src: leaf.afterSrc || "",
+        alt: leaf.afterLabel || "After"
+      }, { width: halfW, height: imgH, zIndex: 2 }));
+      newChildren.push(makeChild("text", {
+        name: "Before Label",
+        text: leaf.beforeLabel || "Before",
+        fontSize: 12,
+        fontWeight: "600"
+      }, { width: halfW, height: 24, zIndex: 3 }));
+      newChildren.push(makeChild("text", {
+        name: "After Label",
+        text: leaf.afterLabel || "After",
+        fontSize: 12,
+        fontWeight: "600"
+      }, { width: halfW, height: 24, zIndex: 4 }));
+    } else if (leaf.type === "carousel") {
+      const slides = Array.isArray(leaf.slides) && leaf.slides.length
+        ? leaf.slides
+        : [{ src: "", title: "Slide 1", caption: "" }];
+      slides.forEach((s, idx) => {
+        newChildren.push(makeChild("image", {
+          name: `Slide ${idx + 1} Image`,
+          src: s.src || "",
+          alt: s.title || `Slide ${idx + 1}`
+        }, { width: innerW, height: 128, zIndex: newChildren.length + 1, sizing: { widthMode: "fill", heightMode: "fixed" } }));
+        newChildren.push(makeChild("heading", {
+          name: `Slide ${idx + 1} Title`,
+          text: s.title || `Slide ${idx + 1}`,
+          fontSize: 15,
+          fontWeight: "700",
+          color: leaf.color || "#ffffff"
+        }, { width: innerW, height: 26, zIndex: newChildren.length + 1, sizing: { widthMode: "fill", heightMode: "fixed" } }));
+        if (s.caption) {
+          newChildren.push(makeChild("text", {
+            name: `Slide ${idx + 1} Caption`,
+            text: s.caption,
+            fontSize: 12,
+            color: leaf.color || "#e4e4e7"
+          }, { width: innerW, height: 24, zIndex: newChildren.length + 1, sizing: { widthMode: "fill", heightMode: "fixed" } }));
+        }
+      });
+    } else if (leaf.type === "product") {
+      newChildren.push(makeChild("image", {
+        name: "Product Photo",
+        src: leaf.src || "",
+        alt: leaf.title || "Product"
+      }, { width: innerW, height: 150, zIndex: 1, sizing: { widthMode: "fill", heightMode: "fixed" } }));
+      newChildren.push(makeChild("heading", {
+        name: "Product Title",
+        text: leaf.title || "Signed Art Print",
+        fontSize: 15,
+        fontWeight: "700",
+        color: leaf.color || "#18181b"
+      }, { width: innerW, height: 26, zIndex: 2, sizing: { widthMode: "fill", heightMode: "fixed" } }));
+      newChildren.push(makeChild("text", {
+        name: "Product Price",
+        text: `${leaf.currency || "$"}${Number(leaf.price ?? 48)}`,
+        fontSize: 14,
+        fontWeight: "600",
+        color: leaf.color || "#18181b"
+      }, { width: innerW, height: 24, zIndex: 3, sizing: { widthMode: "fill", heightMode: "fixed" } }));
+      newChildren.push(makeChild("button", {
+        name: "Add to Bag Button",
+        text: "Add to Bag",
+        fill: state.fgColor,
+        color: "#ffffff",
+        radius: 6
+      }, { width: innerW, height: 36, zIndex: 4, sizing: { widthMode: "fill", heightMode: "fixed" } }));
+    }
+
+    l.type = "group";
+    l.name = `${leaf.name || leaf.type} Container`;
+    l.fill = leaf.fill ?? l.fill ?? "#ffffff";
+    l.borderWidth = leaf.borderWidth ?? l.borderWidth ?? 1;
+    l.borderColor = leaf.borderColor || "#e2e8f0";
+    l.radius = leaf.radius ?? l.radius ?? 8;
+    l.layout = layout;
+    l.children = newChildren;
+    linkAcornTree(l, l.parentId);
+    reflowContainerChildren(l);
+    newChildren.forEach(syncLeafChildSize);
+
+    // Mirror converted container children across other VIEWs of the current PAGE
+    const page = getCurrentPageAcorn();
+    if (page && l.viewSyncId) {
+      const findByVs = (list, vs) => {
+        for (const item of list || []) {
+          if (item.viewSyncId === vs) return item;
+          if (Array.isArray(item.children)) {
+            const f = findByVs(item.children, vs);
+            if (f) return f;
+          }
+        }
+        return null;
+      };
+      for (const vk of VP_ORDER) {
+        if (vk === state.currentViewport) continue;
+        const view = getViewAcorn(page, vk);
+        const match = view ? findByVs(view.children, l.viewSyncId) : null;
+        if (!match) continue;
+        match.name = l.name;
+        match.fill = l.fill;
+        match.borderWidth = l.borderWidth;
+        match.borderColor = l.borderColor;
+        match.radius = l.radius;
+        match.layout = structuredClone(layout);
+        match.children = newChildren.map(ch => {
+          const clone = JSON.parse(JSON.stringify(ch));
+          const assignIds = (n, pId) => {
+            n.id = createId(`acorn_${vk}`);
+            n.parentId = pId;
+            n.children = n.children || [];
+            n.children.forEach(c => assignIds(c, n.id));
+          };
+          assignIds(clone, match.id);
+          return clone;
+        });
+        linkAcornTree(match, match.parentId);
+        reflowContainerChildren(match);
+        match.children.forEach(syncLeafChildSize);
+      }
+    }
+
+    state.selectedIds = [l.id];
+    if (l.syncId) syncComponentInstances(l);
+    if (l.isGlobal) syncGlobalAcornAcrossPages(l);
+    recordHistory(`Converted ${l.name} to editable container`);
+    return l;
   }
 
   function addBlankContainerAcorn(x = 96, y = 96, width = 240, height = 140) {
@@ -1251,6 +1486,7 @@ export function createStudioState(initialProject = null, onChange = null) {
     jumpHistory,
     loadProject,
     addHtmlElementAcorn,
+    convertAcornToEditableContainer,
     addBlankContainerAcorn,
     addUploadedOrPastedImage,
     nudgeSelectedBy,

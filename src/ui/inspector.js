@@ -1,9 +1,12 @@
 import {
+  BUTTON_VARIANTS,
+  COMPOSITE_EDITABLE_TYPES,
   DEFAULT_CHILD_SIZING,
   DEFAULT_CONTAINER_LAYOUT,
   DEFAULT_VIEW_HEIGHT,
   MEDIA_SRC_TYPES,
   PLACEHOLDER_INPUT_TYPES,
+  TABLE_THEMES,
   TEXT_PROP_TYPES,
   UNIT_MODES,
   VIEWPORTS
@@ -219,6 +222,21 @@ export function renderInspector(studio, layer, onRender) {
         <div class="prop-field" style="grid-column:span 2;"><label>Saturate (${htmlTarget.saturate ?? 100}%)</label><input id="insp-img-sat" type="range" min="0" max="200" value="${htmlTarget.saturate ?? 100}"></div>
       </div>`;
   }
+  if (htmlTarget.type === "button") {
+    attrsHtml += `
+      <div class="prop-grid">
+        <div class="prop-field">
+          <label>Button Variant</label>
+          <select id="insp-btn-variant">
+            ${BUTTON_VARIANTS.map(v => `<option value="${v}" ${(htmlTarget.buttonVariant || "solid") === v ? "selected" : ""}>${v}</option>`).join("")}
+          </select>
+        </div>
+        <div class="prop-field">
+          <label>Icon Prefix</label>
+          <input id="insp-btn-icon" value="${escapeHtml(htmlTarget.icon || "")}" placeholder="e.g. ✦">
+        </div>
+      </div>`;
+  }
   if (["navlink", "button"].includes(htmlTarget.type)) {
     attrsHtml += `
       <div class="prop-grid">
@@ -245,6 +263,12 @@ export function renderInspector(studio, layer, onRender) {
     const rowsStr = (htmlTarget.rows || [["Cell", "Cell", "Cell"]]).map(r => r.join(", ")).join("\n");
     attrsHtml += `
       <div class="prop-grid">
+        <div class="prop-field" style="grid-column:span 2;">
+          <label>Table Theme</label>
+          <select id="insp-tbl-theme">
+            ${TABLE_THEMES.map(t => `<option value="${t}" ${(htmlTarget.tableTheme || "minimal") === t ? "selected" : ""}>${t}</option>`).join("")}
+          </select>
+        </div>
         <div class="prop-field" style="grid-column:span 2;"><label>Columns (comma separated)</label><input id="insp-tbl-cols" value="${escapeHtml(colsStr)}"></div>
         <div class="prop-field" style="grid-column:span 2;"><label>Rows (one line per row)</label><textarea id="insp-tbl-rows" rows="3">${escapeHtml(rowsStr)}</textarea></div>
       </div>`;
@@ -278,6 +302,7 @@ export function renderInspector(studio, layer, onRender) {
         </div>
         <label class="prop-check"><input type="checkbox" id="insp-nav-sticky" ${activeMenu?.sticky ? "checked" : ""}> Sticky</label>
         <label class="prop-check"><input type="checkbox" id="insp-nav-autosync" ${activeMenu?.autoSyncPages ? "checked" : ""}> Auto-sync Pages</label>
+        <label class="prop-check" style="grid-column:span 2;"><input type="checkbox" id="insp-nav-theme-toggle" ${activeMenu?.includeThemeToggle ? "checked" : ""}> Include Theme Toggle</label>
         <div class="prop-field"><label>CTA Label</label><input id="insp-nav-cta-lbl" value="${escapeHtml(activeMenu?.cta?.label || "")}"></div>
         <div class="prop-field">
           <label>CTA Page Link</label>
@@ -287,7 +312,10 @@ export function renderInspector(studio, layer, onRender) {
           </select>
         </div>
       </div>
-      <button class="btn" id="insp-open-nav-tab" style="width:100%;margin-bottom:8px;">Edit Menu Links in Navigation Tab &rarr;</button>`;
+      <div style="display:flex;flex-direction:column;gap:5px;margin-bottom:8px;">
+        <button class="btn" id="insp-nav-add-theme" style="width:100%;">+ Add Dark Mode Toggle</button>
+        <button class="btn" id="insp-open-nav-tab" style="width:100%;">Edit Menu Links in Navigation Tab &rarr;</button>
+      </div>`;
   }
   if (htmlTarget.type === "accordion") {
     const itemsText = (htmlTarget.items || []).map(it => `${it.title} | ${it.body}`).join("\n");
@@ -338,6 +366,7 @@ export function renderInspector(studio, layer, onRender) {
       </div>`;
   }
 
+  const canConvertComposite = Boolean(leafChild && COMPOSITE_EDITABLE_TYPES.has(leafChild.type));
   const canGlobal = isContainer || htmlTarget.type === "nav";
 
   box.innerHTML = `
@@ -451,6 +480,7 @@ export function renderInspector(studio, layer, onRender) {
     <details class="insp-section" open>
       <summary>HTML Attributes &amp; Sync</summary>
       ${attrsHtml}
+      ${canConvertComposite ? `<button class="btn primary" id="insp-convert-container" style="width:100%;margin-bottom:8px;">Convert to Editable Container</button>` : ""}
       ${canGlobal ? `<label class="prop-check" style="margin-bottom:8px;"><input type="checkbox" id="insp-is-global" ${layer.isGlobal ? "checked" : ""}> Global Master Acorn (Sync across all Pages)</label>` : ""}
       <div class="prop-field" style="margin-bottom:6px;">
         <label>Link to Page Acorn</label>
@@ -549,6 +579,8 @@ export function renderInspector(studio, layer, onRender) {
     fyEl.oninput = syncFocal;
   }
 
+  bindHtml("#insp-btn-variant", "buttonVariant", v => v, "onchange");
+  bindHtml("#insp-btn-icon", "icon");
   bindHtml("#insp-attr-href", "href");
   bindHtml("#insp-attr-target", "target", v => v, "onchange");
   bindHtml("#insp-attr-dl", "downloadUrl");
@@ -558,6 +590,7 @@ export function renderInspector(studio, layer, onRender) {
   const disChk = box.querySelector("#insp-attr-disabled");
   if (disChk) disChk.onchange = (e) => updateHtmlProp("disabled", Boolean(e.target.checked), true);
 
+  bindHtml("#insp-tbl-theme", "tableTheme", v => v, "onchange");
   const tblCols = box.querySelector("#insp-tbl-cols");
   if (tblCols) tblCols.oninput = (e) => updateHtmlProp("columns", e.target.value.split(",").map(s => s.trim()).filter(Boolean), true);
   const tblRows = box.querySelector("#insp-tbl-rows");
@@ -576,6 +609,21 @@ export function renderInspector(studio, layer, onRender) {
         activeMenu.autoSyncPages = Boolean(e.target.checked);
         if (activeMenu.autoSyncPages) syncAutoMenusWithPages(studio.state.project);
         studio.notify("navigation");
+        onRender();
+      }
+    };
+    box.querySelector("#insp-nav-theme-toggle").onchange = (e) => {
+      if (activeMenu) {
+        activeMenu.includeThemeToggle = Boolean(e.target.checked);
+        studio.notify("navigation");
+        onRender();
+      }
+    };
+    box.querySelector("#insp-nav-add-theme").onclick = () => {
+      if (activeMenu) {
+        activeMenu.includeThemeToggle = true;
+        studio.notify("navigation");
+        studio.recordHistory("Added Dark Mode Toggle to Navbar");
         onRender();
       }
     };
@@ -618,6 +666,14 @@ export function renderInspector(studio, layer, onRender) {
   const prodVars = box.querySelector("#insp-prod-vars");
   if (prodVars) {
     prodVars.oninput = (e) => updateHtmlProp("variants", e.target.value.split(",").map(s => s.trim()).filter(Boolean), true);
+  }
+
+  const convBtn = box.querySelector("#insp-convert-container");
+  if (convBtn) {
+    convBtn.onclick = () => {
+      studio.convertAcornToEditableContainer(layer.id);
+      onRender();
+    };
   }
 
   const globalChk = box.querySelector("#insp-is-global");

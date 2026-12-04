@@ -1,4 +1,4 @@
-import { VIEWPORTS, VP_ORDER } from "./core/constants.js";
+import { VIEWPORTS, VP_ORDER, buildTableData, getButtonVariantOverrides } from "./core/constants.js";
 import { parseOakProject, serializeOakProject } from "./core/oakFile.js";
 import { createDefaultOakProject } from "./core/schema.js";
 import { createStudioState, snapValue } from "./core/state.js";
@@ -9,6 +9,7 @@ import {
 } from "./storage/indexedDbStore.js";
 import { buildPreviewTabHtml } from "./compiler/previewBuilder.js";
 import { renderCanvasStage, focusSelectedAcorn, goBackSchema } from "./ui/canvasStage.js";
+import { initColorPalette } from "./ui/colorPalette.js";
 import { renderContextBar } from "./ui/contextBar.js";
 import { renderInspector } from "./ui/inspector.js";
 import { renderLeftPanel, renderComponentList } from "./ui/leftPanel.js";
@@ -148,7 +149,7 @@ function renderAll(opts = {}) {
   applyViewTransform();
 }
 
-function startAddElementOrAcorn(elType = null) {
+function startAddElementOrAcorn(elType = null, overrides = null) {
   if (studio.state.focusStack.length === 0) {
     const name = prompt("Name for your new Page Acorn (e.g., About):", "About");
     if (name && name.trim()) {
@@ -158,6 +159,7 @@ function startAddElementOrAcorn(elType = null) {
     return;
   }
   studio.state.pendingElementType = elType;
+  studio.state.pendingElementOverrides = overrides;
   if (!elType && studio.state.activeTool === "add-acorn") setTool("select");
   else setTool("add-acorn");
 }
@@ -364,9 +366,88 @@ function wireControls() {
   document.querySelectorAll("[data-add-el]").forEach(btn => {
     btn.onclick = () => {
       closeFlyouts();
-      startAddElementOrAcorn(btn.dataset.addEl);
+      const overrides = btn.dataset.btnVariant
+        ? getButtonVariantOverrides(btn.dataset.btnVariant, studio.state.fgColor)
+        : null;
+      startAddElementOrAcorn(btn.dataset.addEl, overrides);
     };
   });
+
+  // Table Grid Picker (8x8 hover & drag-to-insert) + Table Theme
+  const tblGridEl = document.getElementById("tbl-grid-cells");
+  const tblLabelEl = document.getElementById("tbl-grid-label");
+  const tblThemeEl = document.getElementById("tbl-picker-theme");
+  const tblFly = document.getElementById("fly-table");
+  if (tblFly) tblFly.onclick = (e) => e.stopPropagation();
+  if (tblGridEl && tblLabelEl) {
+    let hoverR = 2;
+    let hoverC = 3;
+    let isDraggingGrid = false;
+    const cells = [];
+
+    const highlightCells = (r, c) => {
+      hoverR = r;
+      hoverC = c;
+      tblLabelEl.textContent = `${r} × ${c} Table`;
+      cells.forEach(cell => {
+        const cr = Number(cell.dataset.r);
+        const cc = Number(cell.dataset.c);
+        cell.classList.toggle("active", cr <= r && cc <= c);
+      });
+    };
+
+    const insertPickedTable = () => {
+      closeFlyouts();
+      if (studio.state.focusStack.length === 0) {
+        alert("Open a Page Acorn first to insert a Table.");
+        return;
+      }
+      const data = buildTableData(hoverR, hoverC);
+      const tableTheme = tblThemeEl?.value || "minimal";
+      studio.addHtmlElementAcorn("table", {
+        x: 96,
+        y: 160,
+        width: data.width,
+        height: data.height,
+        isClick: false,
+        overrides: {
+          name: `${hoverR}x${hoverC} Table`,
+          columns: data.columns,
+          rows: data.rows,
+          tableTheme
+        }
+      });
+      renderAll();
+    };
+
+    for (let r = 1; r <= 8; r++) {
+      for (let c = 1; c <= 8; c++) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "tbl-cell";
+        btn.dataset.r = String(r);
+        btn.dataset.c = String(c);
+        btn.title = `${r} × ${c} Table`;
+        btn.onmouseenter = () => highlightCells(r, c);
+        btn.onmousedown = (e) => {
+          e.preventDefault();
+          isDraggingGrid = true;
+          highlightCells(r, c);
+        };
+        btn.onmouseup = () => {
+          if (isDraggingGrid) {
+            isDraggingGrid = false;
+            highlightCells(r, c);
+            insertPickedTable();
+          }
+        };
+        cells.push(btn);
+        tblGridEl.appendChild(btn);
+      }
+    }
+    window.addEventListener("mouseup", () => { isDraggingGrid = false; });
+    highlightCells(2, 3);
+  }
 
   document.querySelectorAll("[data-add-nav]").forEach(btn => {
     btn.onclick = () => {
@@ -403,27 +484,8 @@ function wireControls() {
     e.target.value = "";
   };
 
-  // Swatches
-  const picker = document.getElementById("swatch-picker");
-  document.getElementById("swatch-fg").onclick = () => {
-    activeSwatchTarget = "fg";
-    picker.value = studio.state.fgColor;
-    picker.click();
-  };
-  document.getElementById("swatch-bg").onclick = () => {
-    activeSwatchTarget = "bg";
-    picker.value = studio.state.bgColor;
-    picker.click();
-  };
-  picker.onchange = (e) => {
-    if (activeSwatchTarget === "fg") {
-      studio.state.fgColor = e.target.value;
-      document.getElementById("swatch-fg").style.background = e.target.value;
-    } else {
-      studio.state.bgColor = e.target.value;
-      document.getElementById("swatch-bg").style.background = e.target.value;
-    }
-  };
+  // Swatches + Color Palette & Mixer Popover
+  initColorPalette(studio, closeFlyouts, renderAll);
 
   // Left panel tabs & actions
   document.querySelectorAll("[data-left-tab]").forEach(btn => {

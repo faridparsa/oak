@@ -1,4 +1,5 @@
-import { isLeafAcorn } from "../core/schema.js";
+import { COMPOSITE_EDITABLE_TYPES } from "../core/constants.js";
+import { getLeafHtmlChild, isLeafAcorn } from "../core/schema.js";
 
 let activeMenuEl = null;
 
@@ -22,6 +23,8 @@ export function showAcornContextMenu(studio, layer, clientX, clientY, onRender, 
   }
 
   const isContainer = layer.type === "group" && !isLeafAcorn(layer);
+  const leafChild = getLeafHtmlChild(layer);
+  const canConvertComposite = Boolean(leafChild && COMPOSITE_EDITABLE_TYPES.has(leafChild.type));
   const canGroup = state.selectedIds.length >= 2;
   const canPaste = Boolean(state.copiedStyle);
 
@@ -66,6 +69,12 @@ export function showAcornContextMenu(studio, layer, clientX, clientY, onRender, 
 
   if (isContainer && hooks.onFocus) {
     addItem("Focus Inside", () => hooks.onFocus(layer));
+  }
+  if (canConvertComposite) {
+    addItem("Convert to Editable Container", () => {
+      studio.convertAcornToEditableContainer(layer.id);
+      onRender();
+    });
   }
 
   addSep();

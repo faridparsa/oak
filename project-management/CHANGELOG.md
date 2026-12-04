@@ -4,6 +4,16 @@
 
 Meaningful changes only. Keep entries chronological; do not rewrite old history.
 
+## 2026-12-04
+
+### Added (FEATURE-007)
+- Reorganized `.tool-dock` (`src/index.html`, `src/styles/studio.css`): removed standalone `[data-add-el="navlink"]` quick button and moved `#fly-nav` and `#fly-widgets` above `#fly-text`.
+- Added `#fly-colors` Color Palette & Mixer popover (`src/ui/colorPalette.js`): FG/BG swap, native color picker, hex input, `window.EyeDropper` with fallback status, Apply Fill / Apply Text Color, 2-color RGB Mixer (`0%–100%` slider + live preview), and 5-step auto tints & harmonies.
+- Added `#fly-buttons` (`solid`, `outline`, `ghost`, `pill`, `icon`, `submit` + moved `themetoggle`) with `buttonVariant` and `icon` support across `src/core/constants.js`, `src/ui/inspector.js`, `src/ui/renderElement.js`, `src/compiler/previewBuilder.js`, and `src/compiler/staticExporter.js`.
+- Added `#fly-table` `8 × 8` interactive hover/drag grid picker (`buildTableData`) and 5 `tableTheme` presets (`minimal`, `striped`, `accent`, `dark`, `bordered`) across canvas, Inspector, `previewBuilder.js`, and `staticExporter.js`.
+- Added `convertAcornToEditableContainer(acornOrId)` (`src/core/state.js`, `src/ui/inspector.js`, `src/ui/contextMenu.js`) turning `nav`, `accordion`, `beforeafter`, `carousel`, and `product` Acorns into editable `flex` Container Acorns with child Acorns across all 4 `VIEW`s; added `menu.includeThemeToggle` + `"+ Add Dark Mode Toggle"` in `nav` Inspector/Navigation and extended double-click inline editing (`accordion`, `product`, `button`, `themetoggle`).
+- Added `tests/feature-007-toolbox-editability.test.js` (`36/36` total tests passing; all `src/**/*.js` and `buildPreviewTabHtml()` inline `<script>` syntax checks verified).
+
 ## 2026-12-03
 
 ### Added (FEATURE-006)

@@ -319,32 +319,49 @@ function startInlineEdit(studio, el, layer, onRender) {
     return;
   }
 
+  const subSelectorMap = {
+    accordion: ".oak-acc-title-0",
+    product: ".oak-prod-title",
+    button: ".oak-btn-text",
+    themetoggle: ".oak-theme-text"
+  };
+  const editEl = (subSelectorMap[target.type] && el.querySelector(subSelectorMap[target.type])) || el;
+
   const isPlaceholder = PLACEHOLDER_INPUT_TYPES.has(target.type);
   if (target.type === "list") {
-    el.textContent = target.text || "Item 1\nItem 2\nItem 3";
+    editEl.textContent = target.text || "Item 1\nItem 2\nItem 3";
   }
   if (target.type === "text" || target.type === "quote") {
-    el.textContent = target.text || "";
+    editEl.textContent = target.text || "";
   }
-  el.contentEditable = "true";
-  el.style.cursor = "text";
-  el.style.outline = "2px solid #2563eb";
-  el.focus();
+  editEl.contentEditable = "true";
+  editEl.style.cursor = "text";
+  editEl.style.outline = "2px solid #2563eb";
+  editEl.focus();
 
   const range = document.createRange();
-  range.selectNodeContents(el);
+  range.selectNodeContents(editEl);
   const sel = window.getSelection();
   sel.removeAllRanges();
   sel.addRange(range);
 
   const finish = () => {
-    el.contentEditable = "false";
-    el.style.cursor = "move";
+    editEl.contentEditable = "false";
+    editEl.style.cursor = "move";
     const val = ["list", "code", "textarea"].includes(target.type)
-      ? (el.innerText || el.textContent).trim()
-      : el.textContent.trim();
-    if (isPlaceholder) target.placeholder = val || target.placeholder;
-    else target.text = val || target.text;
+      ? (editEl.innerText || editEl.textContent).trim()
+      : editEl.textContent.trim();
+    if (target.type === "accordion") {
+      if (val && Array.isArray(target.items) && target.items[0]) {
+        target.items[0].title = val;
+      }
+    } else if (target.type === "product") {
+      target.title = val || target.title;
+    } else if (isPlaceholder) {
+      target.placeholder = val || target.placeholder;
+    } else {
+      target.text = val || target.text;
+    }
     studio.syncNonLayoutToOtherViews(layer);
     if (layer.syncId) studio.syncComponentInstances(layer);
     studio.syncAllActiveComponents();
@@ -352,11 +369,11 @@ function startInlineEdit(studio, el, layer, onRender) {
     onRender();
   };
 
-  el.onblur = finish;
-  el.onkeydown = (ev) => {
+  editEl.onblur = finish;
+  editEl.onkeydown = (ev) => {
     if (ev.key === "Enter" && !ev.shiftKey && !["list", "code", "textarea"].includes(target.type)) {
       ev.preventDefault();
-      el.blur();
+      editEl.blur();
     }
     if (ev.key === "Escape") {
       onRender();

@@ -86,6 +86,7 @@ export function createDefaultNavigation(homePageId = "page_home") {
         orientation: "horizontal",
         sticky: false,
         autoSyncPages: false,
+        includeThemeToggle: false,
         mobileMode: "dots",
         brandLabel: "oak Site",
         cta: { label: "Get Started", linkTo: "", href: "" },
@@ -111,6 +112,7 @@ export function ensureProjectNavigation(project) {
     m.orientation = m.orientation === "vertical" ? "vertical" : "horizontal";
     m.sticky = Boolean(m.sticky);
     m.autoSyncPages = Boolean(m.autoSyncPages);
+    m.includeThemeToggle = Boolean(m.includeThemeToggle);
     m.mobileMode = ["drawer", "dots", "bottom-tabs"].includes(rawMode) ? rawMode : "dots";
     m.brandLabel = m.brandLabel ?? "oak Site";
     m.cta = {

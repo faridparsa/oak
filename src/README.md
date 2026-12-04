@@ -15,7 +15,8 @@ Contains the zero-build, local-first **oak** web studio implementation using nat
 | `core/oakFile.js` | `.oak` v1 JSON serialization, normalization, and validation on import/export. |
 | `core/state.js` | Studio state store, history, smart guides, alignment, layer ordering, multi-view sync, components, and Responsive Map analyzer. |
 | `storage/indexedDbStore.js` | Local-first `IndexedDB` persistence (`oak_studio_db`) and debounced auto-saver. |
-| `ui/renderElement.js` | Shared DOM renderer for v1.0 HTML element visuals and escaping. |
+| `ui/renderElement.js` | Shared DOM renderer for v1.0 HTML element visuals, button variants, table themes, and escaping. |
+| `ui/colorPalette.js` | Color picking, RGB Mixer, 5-step tint/harmony generator, and `#fly-colors` popover controls. |
 | `ui/contextBar.js` | Dynamic context bar for tool hints, rotation, alignment, grouping, and duplication/deletion. |
 | `ui/contextMenu.js` | Floating right-click context menu for canvas Acorns and left-tree rows (`Copy/Paste Style`, `Duplicate`, `Order`, `Group`, `Lock`, `Hide`, `Delete`). |
 | `ui/leftPanel.js` | Left panel tabs (`Acorns` expand/collapse + inline rename + drag-and-drop, `Saved Acorns`, `History`). |

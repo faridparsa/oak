@@ -90,6 +90,7 @@ export function renderNavigationPanel(studio, onRender) {
       <div class="prop-field" style="justify-content:flex-end;gap:6px;">
         <label class="prop-check"><input type="checkbox" id="nav-sticky" ${menu.sticky ? "checked" : ""}> Sticky Header</label>
         <label class="prop-check"><input type="checkbox" id="nav-autosync" ${menu.autoSyncPages ? "checked" : ""}> Auto-sync with Pages</label>
+        <label class="prop-check"><input type="checkbox" id="nav-include-theme" ${menu.includeThemeToggle ? "checked" : ""}> Include Theme Toggle</label>
       </div>
       <div class="prop-field">
         <label>CTA Label</label>
@@ -155,6 +156,10 @@ export function renderNavigationPanel(studio, onRender) {
     menu.autoSyncPages = Boolean(e.target.checked);
     if (menu.autoSyncPages) syncAutoMenusWithPages(studio.state.project);
     saveNav(true);
+  };
+  pane.querySelector("#nav-include-theme").onchange = (e) => {
+    menu.includeThemeToggle = Boolean(e.target.checked);
+    saveNav(false);
   };
   pane.querySelector("#nav-cta-label").oninput = (e) => { menu.cta = menu.cta || {}; menu.cta.label = e.target.value; saveNav(false); };
   pane.querySelector("#nav-cta-link").onchange = (e) => { menu.cta = menu.cta || {}; menu.cta.linkTo = e.target.value; saveNav(false); };

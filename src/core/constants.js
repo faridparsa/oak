@@ -47,8 +47,40 @@ export const UNIT_MODES = ["px", "%", "cqi", "clamp", "dvh"];
 export const EDITABLE_TEXT_TYPES = new Set([
   "heading", "text", "navlink", "button", "textbox", "email", "password",
   "number", "textarea", "quote", "code", "list", "select", "checkbox", "radio", "date",
-  "nav", "themetoggle"
+  "nav", "themetoggle", "accordion", "product"
 ]);
+
+export const COMPOSITE_EDITABLE_TYPES = new Set([
+  "nav", "accordion", "beforeafter", "carousel", "product"
+]);
+
+export const BUTTON_VARIANTS = ["solid", "outline", "ghost", "pill", "icon", "submit"];
+
+export const TABLE_THEMES = ["minimal", "striped", "accent", "dark", "bordered"];
+
+export function getButtonVariantOverrides(variant = "solid", fgColor = "#2563eb") {
+  const presets = {
+    solid:   { name: "Primary Button", buttonVariant: "solid",   text: "Get Started", fill: fgColor,       color: "#ffffff", radius: 8,   borderWidth: 0, icon: "" },
+    outline: { name: "Outline Button", buttonVariant: "outline", text: "Learn More",  fill: fgColor,       color: fgColor,   radius: 8,   borderWidth: 2, icon: "" },
+    ghost:   { name: "Ghost Button",   buttonVariant: "ghost",   text: "Skip Step",   fill: "transparent", color: fgColor,   radius: 8,   borderWidth: 0, icon: "" },
+    pill:    { name: "Pill CTA",       buttonVariant: "pill",    text: "Join Free",   fill: fgColor,       color: "#ffffff", radius: 999, borderWidth: 0, icon: "" },
+    icon:    { name: "Icon Button",    buttonVariant: "icon",    text: "Explore",     fill: fgColor,       color: "#ffffff", radius: 8,   borderWidth: 0, icon: "✦" },
+    submit:  { name: "Submit Button",  buttonVariant: "submit",  text: "Submit Form", fill: fgColor,       color: "#ffffff", radius: 8,   borderWidth: 0, icon: "" }
+  };
+  return presets[variant] || presets.solid;
+}
+
+export function buildTableData(rowCount = 2, colCount = 3) {
+  const cols = Math.max(1, Math.min(8, Number(colCount) || 3));
+  const dataRows = Math.max(1, Math.min(8, (Number(rowCount) || 2) - 1));
+  const columns = Array.from({ length: cols }, (_, c) => `Header ${c + 1}`);
+  const rows = Array.from({ length: dataRows }, (_, r) =>
+    Array.from({ length: cols }, (_, c) => `Row ${r + 1}.${c + 1}`)
+  );
+  const width = Math.min(640, Math.max(224, cols * 96));
+  const height = Math.min(480, Math.max(88, (dataRows + 1) * 38));
+  return { columns, rows, width, height };
+}
 
 export const PLACEHOLDER_INPUT_TYPES = new Set([
   "textbox", "email", "password", "number", "textarea", "date"
@@ -87,8 +119,8 @@ export function getDefaultElementTemplate(type, fgColor = "#2563eb") {
     select:   { name: "Dropdown",   width: 208, height: 36,  text: "Select option...", radius: 7 },
     date:     { name: "Date Picker",width: 192, height: 36,  placeholder: "YYYY-MM-DD" },
     range:    { name: "Slider",     width: 208, height: 28,  fill: fgColor },
-    button:   { name: "Button",     width: 144, height: 40,  text: "Get Started", fill: fgColor, color: "#ffffff", radius: 8 },
-    table:       { name: "Table",         width: 320, height: 112, columns: ["Col 1", "Col 2", "Col 3"], rows: [["Cell", "Cell", "Cell"]] },
+    button:      { name: "Button",        width: 144, height: 40,  text: "Get Started", fill: fgColor, color: "#ffffff", radius: 8, buttonVariant: "solid", icon: "" },
+    table:       { name: "Table",         width: 320, height: 112, columns: ["Col 1", "Col 2", "Col 3"], rows: [["Cell", "Cell", "Cell"]], tableTheme: "minimal" },
     nav:         { name: "Navigation",    width: 896, height: 56,  menuId: "nav_main", fill: "#ffffff", color: "#18181b", radius: 8 },
     accordion:   { name: "Accordion",     width: 360, height: 176, fill: "#ffffff", color: "#18181b", radius: 8, items: [{ title: "Frequently Asked Question 1", body: "Add your detailed answer here." }, { title: "Frequently Asked Question 2", body: "Details expand cleanly on click." }] },
     beforeafter: { name: "Before / After",width: 360, height: 220, beforeSrc: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop", afterSrc: "https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=500&auto=format&fit=crop", beforeLabel: "Before", afterLabel: "After", radius: 8 },

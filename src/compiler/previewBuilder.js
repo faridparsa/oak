@@ -1,4 +1,31 @@
-import { ensureProjectNavigation, getPageAcorns } from "../core/schema.js";
+import { CURATED_GOOGLE_FONTS } from "../core/constants.js";
+import { ensureProjectCustomCode, ensureProjectNavigation, ensureProjectTokens, getPageAcorns } from "../core/schema.js";
+
+function buildGoogleFontsHref(project, pages) {
+  const used = new Set();
+  const scanText = (val) => {
+    const s = String(val || "").toLowerCase();
+    for (const f of CURATED_GOOGLE_FONTS) {
+      if (s.includes(f.toLowerCase())) used.add(f);
+    }
+  };
+  const tokens = ensureProjectTokens(project);
+  scanText(tokens.headingFont);
+  scanText(tokens.bodyFont);
+  const walk = (list) => {
+    for (const n of list || []) {
+      scanText(n.fontFamily);
+      if (n.children) walk(n.children);
+    }
+  };
+  for (const p of pages || []) {
+    scanText(p.typography?.fontFamily);
+    walk(p.children);
+  }
+  if (used.size === 0) return "";
+  const families = [...used].map(f => `family=${encodeURIComponent(f).replace(/%20/g, "+")}:wght@400;500;600;700;800`).join("&");
+  return `https://fonts.googleapis.com/css2?${families}&display=swap`;
+}
 
 /**
  * Build a self-contained HTML string for the live new-tab PREVIEW window.
@@ -6,18 +33,29 @@ import { ensureProjectNavigation, getPageAcorns } from "../core/schema.js";
 export function buildPreviewTabHtml(project, startPageId = null) {
   const pages = getPageAcorns(project.root);
   const navigation = ensureProjectNavigation(project);
+  const tokens = ensureProjectTokens(project);
+  const customCode = ensureProjectCustomCode(project);
+  const fontsHref = buildGoogleFontsHref(project, pages);
+  const fontLinkTag = fontsHref ? `\n  <link rel="stylesheet" href="${fontsHref}" />` : "";
   const startId = startPageId && pages.some(p => p.id === startPageId) ? startPageId : pages[0]?.id;
   const closeScript = "<" + "/script>";
-  const payload = JSON.stringify({ pages, startId, navigation }).replace(new RegExp("<" + "/script", "gi"), "<\\/script");
+  const payload = JSON.stringify({ pages, startId, navigation, tokens }).replace(new RegExp("<" + "/script", "gi"), "<\\/script");
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>oak Live Preview</title>
+  <title>oak Live Preview</title>${fontLinkTag}
   <style>
-    :root { --oak-bg: #ffffff; --oak-fg: #18181b; --oak-surface: #f8fafc; --oak-border: #e2e8f0; }
+    :root {
+      --oak-bg: #ffffff; --oak-fg: #18181b; --oak-surface: ${tokens.surface || "#f8fafc"}; --oak-border: #e2e8f0;
+      --oak-primary: ${tokens.primary || "#2563eb"}; --oak-secondary: ${tokens.secondary || "#64748b"};
+      --oak-text: ${tokens.text || "#18181b"}; --oak-accent: ${tokens.accent || "#8b5cf6"};
+      --oak-radius: ${tokens.radius ?? 8}px;
+      --oak-font-heading: '${tokens.headingFont || "Inter"}', sans-serif;
+      --oak-font-body: '${tokens.bodyFont || "Inter"}', sans-serif;
+    }
     :root.oak-dark { --oak-bg: #0f172a; --oak-fg: #f8fafc; --oak-surface: #1e293b; --oak-border: #334155; }
     :root.oak-has-sticky { scroll-padding-top: 5rem; }
     * { box-sizing: border-box; }
@@ -55,7 +93,13 @@ export function buildPreviewTabHtml(project, startPageId = null) {
     .oak-bag-drawer.open { transform: translateX(0); }
     .oak-nav-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 280px; max-width: 85vw; background: var(--oak-bg); color: var(--oak-fg); border-left: 1px solid var(--oak-border); z-index: 250; transform: translateX(100%); transition: transform 0.22s ease; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
     .oak-nav-drawer.open { transform: translateX(0); }
-  </style>
+    .oak-target-modal-open { position: fixed !important; left: 50% !important; top: 50% !important; transform: translate(-50%, -50%) !important; z-index: 260 !important; display: block !important; box-shadow: 0 24px 60px rgba(0,0,0,0.45) !important; max-width: 92vw !important; max-height: 88vh !important; overflow: auto !important; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; scroll-behavior: auto !important; }
+      [data-oak-reveal] { opacity: 1 !important; transform: none !important; }
+    }
+  </style>${customCode.head ? `\n${customCode.head}` : ""}
+  <style id="pv-state-css"></style>
 </head>
 <body>
   <div class="pv-bar">
@@ -293,8 +337,45 @@ export function buildPreviewTabHtml(project, startPageId = null) {
     function buildNode(node, box, scaleX, pageW, inFlow = false, parentMode = "freeform") {
       if (!node || !box || node.visible === false) return null;
       const isFormContainer = node.type === "group" && !(node.children && node.children.length === 1 && node.children[0].type !== "group") && (containerHasInputs(node) || node.formAction);
-      const el = document.createElement(isFormContainer ? "form" : "div");
-      if (parentMode === "masonry") {
+      const semTags = ["div", "header", "nav", "main", "section", "article", "aside", "footer"];
+      const tag = isFormContainer ? "form" : (node.type === "group" && semTags.includes(node.semanticTag) ? node.semanticTag : "div");
+      const el = document.createElement(tag);
+      const safeId = String(node.id || "n").replace(/[^a-z0-9_-]/gi, "_");
+      el.classList.add("pv-node-" + safeId);
+      el.setAttribute("data-oak-node-id", node.id || "");
+      if (node.ariaLabel) el.setAttribute("aria-label", node.ariaLabel);
+      if (node.hoverState || node.focusState) {
+        const ms = node.transitionMs ?? 200;
+        const ease = node.transitionEase || "ease";
+        el.style.transition = "all " + ms + "ms " + ease;
+        const sh = { sm: "0 2px 8px rgba(0,0,0,0.1)", md: "0 8px 20px rgba(0,0,0,0.16)", lg: "0 16px 36px rgba(0,0,0,0.22)" };
+        const mkRule = (st, pseudo) => {
+          if (!st) return "";
+          const parts = [];
+          if (st.fill) parts.push("background:" + st.fill + " !important");
+          if (st.color) parts.push("color:" + st.color + " !important");
+          if (st.borderColor) parts.push("border-color:" + st.borderColor + " !important");
+          if (st.boxShadow && sh[st.boxShadow]) parts.push("box-shadow:" + sh[st.boxShadow] + " !important");
+          const tf = [];
+          if (st.scale && Number(st.scale) !== 1) tf.push("scale(" + st.scale + ")");
+          if (st.translateY && Number(st.translateY) !== 0) tf.push("translateY(" + st.translateY + "px)");
+          if (tf.length) parts.push("transform:" + tf.join(" ") + " !important");
+          return parts.length ? (".pv-node-" + safeId + pseudo + " { " + parts.join("; ") + "; }") : "";
+        };
+        const cssTag = document.getElementById("pv-state-css");
+        if (cssTag) cssTag.textContent += "\\n" + mkRule(node.hoverState, ":hover") + "\\n" + mkRule(node.focusState, ":focus-visible");
+      }
+      if (node.positionMode === "sticky") {
+        el.style.position = "sticky";
+        el.style.top = (node.stickyTop ?? 0) + "px";
+        el.style.zIndex = Math.max(40, node.zIndex || 40);
+      } else if (node.positionMode === "fixed") {
+        el.style.position = "fixed";
+        el.style.zIndex = Math.max(90, node.zIndex || 90);
+        const anc = node.fixedAnchor || "bottom-right";
+        el.style[anc.includes("top") ? "top" : "bottom"] = "16px";
+        el.style[anc.includes("left") ? "left" : "right"] = "16px";
+      } else if (parentMode === "masonry") {
         el.style.position = "relative";
         el.style.width = "100%";
         el.style.breakInside = "avoid";
@@ -304,12 +385,35 @@ export function buildPreviewTabHtml(project, startPageId = null) {
         el.style.position = "relative";
         el.style.width = node.sizing?.widthMode === "fill" ? "100%" : (Math.round(box.width) + "px");
         el.style.minHeight = Math.round(box.height) + "px";
+        if (parentMode === "grid") {
+          if (node.gridColSpan > 1) el.style.gridColumn = "span " + node.gridColSpan;
+          if (node.gridRowSpan > 1) el.style.gridRow = "span " + node.gridRowSpan;
+        }
       } else {
         el.style.position = "absolute";
         el.style.left = Math.round(box.x) + "px";
         el.style.top = Math.round(box.y) + "px";
         el.style.width = Math.round(box.width) + "px";
         el.style.height = Math.round(box.height) + "px";
+      }
+      if (node.minWidth) el.style.minWidth = node.minWidth + "px";
+      if (node.maxWidth) el.style.maxWidth = node.maxWidth + "px";
+      if (node.minHeight) el.style.minHeight = node.minHeight + "px";
+      if (node.maxHeight) el.style.maxHeight = node.maxHeight + "px";
+      if (node.aspectRatio && node.aspectRatio !== "auto") el.style.aspectRatio = node.aspectRatio;
+      if (node.backdropBlur && Number(node.backdropBlur) > 0) {
+        el.style.backdropFilter = "blur(" + Number(node.backdropBlur) + "px)";
+        el.style.webkitBackdropFilter = "blur(" + Number(node.backdropBlur) + "px)";
+      }
+      const nf = [];
+      if (node.filterBlur && Number(node.filterBlur) > 0) nf.push("blur(" + Number(node.filterBlur) + "px)");
+      if (node.filterGrayscale && Number(node.filterGrayscale) > 0) nf.push("grayscale(" + Number(node.filterGrayscale) + "%)");
+      if (nf.length && node.type !== "image") el.style.filter = nf.join(" ");
+      if (node.fill && node.type === "group") el.style.backgroundColor = node.fill;
+      if (node.gradientEnabled && node.type === "group") el.style.backgroundImage = "linear-gradient(" + (node.gradientDir || "135deg") + ", " + (node.gradientStart || "#2563eb") + ", " + (node.gradientEnd || "#8b5cf6") + ")";
+      if (node.radius && node.type === "group") el.style.borderRadius = node.radius + "px";
+      if ([node.padTop, node.padRight, node.padBottom, node.padLeft].some(v => v !== undefined && v !== "")) {
+        el.style.padding = (node.padTop ?? 0) + "px " + (node.padRight ?? 0) + "px " + (node.padBottom ?? 0) + "px " + (node.padLeft ?? 0) + "px";
       }
       el.style.zIndex = node.zIndex || 1;
       el.style.opacity = node.opacity ?? 1;
@@ -655,7 +759,7 @@ export function buildPreviewTabHtml(project, startPageId = null) {
             } else {
               el.style.display = "flex";
               el.style.flexDirection = layout.mode === "flex-col" ? "column" : "row";
-              if (layout.mode === "flex-row") el.style.flexWrap = "wrap";
+              if (layout.mode === "flex-row") el.style.flexWrap = layout.flexWrap || "wrap";
               el.style.padding = (layout.padding ?? 12) + "px";
               el.style.gap = (layout.gap ?? 12) + "px";
               el.style.alignItems = layout.alignItems || "stretch";
@@ -685,20 +789,37 @@ export function buildPreviewTabHtml(project, startPageId = null) {
       } else if (node.type === "nav") {
         buildNavNode(el, node, pageW);
       } else if (node.type === "shape" || node.type === "circle") {
-        el.style.background = node.fill || "#e2e8f0";
+        el.style.background = node.gradientEnabled
+          ? ("linear-gradient(" + (node.gradientDir || "135deg") + ", " + (node.gradientStart || "#2563eb") + ", " + (node.gradientEnd || "#8b5cf6") + ")")
+          : (node.fill || "#e2e8f0");
         el.style.border = node.stroke ? "1px solid " + node.stroke : "none";
         el.style.borderRadius = node.type === "circle" ? "50%" : ((node.radius || 0) + "px");
       } else if (node.type === "line") {
         el.style.height = "2px";
         el.style.background = node.fill || "#cbd5e1";
-      } else if (node.type === "heading" || node.type === "navlink") {
+      } else if (node.type === "svg") {
+        el.style.display = "flex";
+        el.style.alignItems = "center";
+        el.style.justifyContent = "center";
+        el.style.color = node.color || "var(--oak-primary)";
+        el.innerHTML = String(node.svgMarkup || "").replace(new RegExp("<script[\\\\s\\\\S]*?</scr" + "ipt>", "gi"), "").replace(new RegExp("\\\\bon\\\\w+\\\\s*=", "gi"), "data-removed=");
+        const svgEl = el.querySelector("svg");
+        if (svgEl) { svgEl.style.width = "100%"; svgEl.style.height = "100%"; svgEl.style.display = "block"; }
+      } else if (node.type === "heading") {
+        const hTag = ["h1", "h2", "h3", "h4", "h5", "h6"].includes(node.headingLevel) ? node.headingLevel : "h1";
+        const hEl = document.createElement(hTag);
+        const fs = Math.max(11, Math.round((node.fontSize || 28) * Math.min(1.15, Math.max(0.82, scaleX))));
+        hEl.textContent = node.text || "";
+        hEl.style.cssText = "margin:0;width:100%;font-size:" + fs + "px;font-weight:" + (node.fontWeight || "700") + ";color:" + (node.color || "var(--oak-fg)") + ";line-height:" + String(node.lineHeight || 1.35) + ";";
+        el.appendChild(hEl);
+      } else if (node.type === "navlink") {
         el.textContent = node.text || "";
-        const fs = Math.max(11, Math.round((node.fontSize || (node.type === "heading" ? 28 : 16)) * Math.min(1.15, Math.max(0.82, scaleX))));
+        const fs = Math.max(11, Math.round((node.fontSize || 16) * Math.min(1.15, Math.max(0.82, scaleX))));
         el.style.fontSize = fs + "px";
-        el.style.fontWeight = node.fontWeight || (node.type === "heading" ? "700" : "400");
+        el.style.fontWeight = node.fontWeight || "400";
         el.style.color = node.color || "var(--oak-fg)";
         el.style.lineHeight = String(node.lineHeight || 1.35);
-        if (node.type === "navlink") { el.style.textDecoration = "underline"; el.style.textUnderlineOffset = "4px"; }
+        el.style.textDecoration = "underline"; el.style.textUnderlineOffset = "4px";
       } else if (node.type === "text") {
         el.innerHTML = formatRich(node.text || "");
         el.style.fontSize = (node.fontSize || 16) + "px";
@@ -803,6 +924,15 @@ export function buildPreviewTabHtml(project, startPageId = null) {
             e.stopPropagation();
             const host = el.closest(".oak-alert") || el.parentElement;
             if (host && host.id !== "pv-stage") host.style.display = "none";
+            return;
+          }
+          if (action === "toggle-modal" && node.targetAcornId) {
+            e.stopPropagation();
+            const tgt = document.querySelector('[data-oak-node-id="' + node.targetAcornId + '"]');
+            if (tgt) {
+              const opened = tgt.classList.toggle("oak-target-modal-open");
+              document.getElementById("oak-drawer-backdrop").classList.toggle("open", opened);
+            }
             return;
           }
           if (action === "navigate" && node.linkTo) {
@@ -950,6 +1080,8 @@ export function buildPreviewTabHtml(project, startPageId = null) {
       if (!page) return;
       currentPageId = page.id;
       lightboxItems = [];
+      const cssReset = document.getElementById("pv-state-css");
+      if (cssReset) cssReset.textContent = "";
       document.documentElement.classList.remove("oak-has-sticky");
       document.title = (page.seo?.title || page.name) + " — oak Preview";
       if (page.smoothScroll !== false) document.documentElement.style.scrollBehavior = "smooth";
@@ -1027,16 +1159,20 @@ export function buildPreviewTabHtml(project, startPageId = null) {
     document.getElementById("oak-lb-close").onclick = () => document.getElementById("oak-lightbox").classList.remove("open");
     document.getElementById("oak-lb-prev").onclick = () => openLightbox(lightboxIndex - 1);
     document.getElementById("oak-lb-next").onclick = () => openLightbox(lightboxIndex + 1);
-    document.getElementById("oak-drawer-backdrop").onclick = closeAllDrawers;
+    document.getElementById("oak-drawer-backdrop").onclick = () => {
+      closeAllDrawers();
+      document.querySelectorAll(".oak-target-modal-open").forEach(m => m.classList.remove("oak-target-modal-open"));
+    };
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         document.getElementById("oak-lightbox").classList.remove("open");
+        document.querySelectorAll(".oak-target-modal-open").forEach(m => m.classList.remove("oak-target-modal-open"));
         closeAllDrawers();
       }
     });
     window.addEventListener("resize", () => renderPage(currentPageId));
     renderPage(DATA.startId);
-  ${closeScript}
+  ${closeScript}${customCode.body ? `\n${customCode.body}` : ""}
 </body>
 </html>`;
 }

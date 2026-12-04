@@ -1,13 +1,20 @@
 import {
+  ASPECT_RATIOS,
   BUTTON_ON_CLICK_ACTIONS,
   BUTTON_VARIANTS,
   COMPOSITE_EDITABLE_TYPES,
+  CURATED_GOOGLE_FONTS,
   DEFAULT_CHILD_SIZING,
   DEFAULT_CONTAINER_LAYOUT,
   DEFAULT_VIEW_HEIGHT,
+  HEADING_LEVELS,
+  JSON_LD_PRESETS,
   MEDIA_SRC_TYPES,
   PLACEHOLDER_INPUT_TYPES,
+  POSITION_MODES,
   REPETITIVE_WIDGET_ADD_LABELS,
+  SEMANTIC_TAGS,
+  SVG_ICON_PRESETS,
   TABLE_THEMES,
   TEXT_PROP_TYPES,
   UNIT_MODES,
@@ -17,12 +24,35 @@ import {
 } from "../core/constants.js";
 import {
   ensurePageMetadata,
+  ensureProjectCustomCode,
+  ensureProjectTokens,
   getLeafHtmlChild,
+  getViewAcorn,
   isLeafAcorn,
   syncAutoMenusWithPages
 } from "../core/schema.js";
+import { ICONS } from "./icons.js";
 import { openImageEditorModal } from "./imageEditorModal.js";
 import { escapeHtml } from "./renderElement.js";
+
+let inspBoxStateMode = "normal";
+
+function buildFontOptionsHtml(selectedVal = "") {
+  const cur = String(selectedVal || "");
+  const base = [
+    ["", "System Sans"],
+    ["Georgia, serif", "Georgia Serif"],
+    ["ui-monospace, Menlo, monospace", "Monospace"],
+    ...CURATED_GOOGLE_FONTS.map(f => [`'${f}', sans-serif`, `${f} (Google Font)`])
+  ];
+  return base.map(([val, lbl]) =>
+    `<option value="${escapeHtml(val)}" ${cur === val || cur === fMatch(val) ? "selected" : ""}>${escapeHtml(lbl)}</option>`
+  ).join("");
+}
+
+function fMatch(val) {
+  return val.replace(/^'|',.*$/g, "");
+}
 
 const SVG = {
   forward: `<svg viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></svg>`,
@@ -198,10 +228,7 @@ export function renderInspector(studio, layer, onRender) {
             <div class="prop-field">
               <label>Font Family</label>
               <select id="insp-pg-ff">
-                <option value="" ${!typ.fontFamily ? "selected" : ""}>System Sans</option>
-                <option value="Inter, sans-serif" ${typ.fontFamily === "Inter, sans-serif" ? "selected" : ""}>Inter</option>
-                <option value="Georgia, serif" ${typ.fontFamily === "Georgia, serif" ? "selected" : ""}>Georgia Serif</option>
-                <option value="ui-monospace, Menlo, monospace" ${typ.fontFamily === "ui-monospace, Menlo, monospace" ? "selected" : ""}>Monospace</option>
+                ${buildFontOptionsHtml(typ.fontFamily)}
               </select>
             </div>
             <div class="prop-field"><label>Base Size (px)</label><input id="insp-pg-fs" type="number" min="12" max="28" value="${typ.fontSize || 16}"></div>
@@ -218,8 +245,38 @@ export function renderInspector(studio, layer, onRender) {
             <div class="prop-field" style="grid-column:span 2;"><label>Meta Description</label><textarea id="insp-seo-desc" rows="2" placeholder="Describe this page...">${escapeHtml(seo.description || "")}</textarea></div>
             ${renderImageField({ id: "insp-seo-og", label: "OG Share Image", value: seo.ogImage })}
             ${renderImageField({ id: "insp-seo-fav", label: "Favicon", value: seo.favicon })}
+            <div class="prop-field" style="grid-column:span 2;"><label>Canonical URL</label><input id="insp-seo-canon" value="${escapeHtml(seo.canonicalUrl || "")}" placeholder="https://example.com/page"></div>
+            <div class="prop-field">
+              <label>JSON-LD Schema</label>
+              <select id="insp-seo-jsonld">
+                ${JSON_LD_PRESETS.map(j => `<option value="${escapeHtml(j)}" ${(seo.jsonLdType || "") === j ? "selected" : ""}>${j || "None"}</option>`).join("")}
+              </select>
+            </div>
             <div class="prop-field"><label>Language</label><input id="insp-seo-lang" value="${escapeHtml(seo.lang || "en")}" placeholder="en"></div>
-            <label class="prop-check" style="margin-top:14px;"><input type="checkbox" id="insp-seo-noindex" ${seo.noindex ? "checked" : ""}> noindex</label>
+            <label class="prop-check" style="margin-top:4px;grid-column:span 2;"><input type="checkbox" id="insp-seo-noindex" ${seo.noindex ? "checked" : ""}> noindex</label>
+          </div>
+        </details>
+
+        <details class="insp-section">
+          <summary>Design Tokens &amp; Custom Code</summary>
+          <div class="prop-grid">
+            ${(() => {
+              const tk = ensureProjectTokens(studio.state.project);
+              const pgCode = pg.customCode || { head: "", body: "" };
+              const siteCode = ensureProjectCustomCode(studio.state.project);
+              return `
+                <div class="prop-field"><label>Primary Token</label><input id="insp-tok-primary" type="color" value="${tk.primary}"></div>
+                <div class="prop-field"><label>Accent Token</label><input id="insp-tok-accent" type="color" value="${tk.accent}"></div>
+                <div class="prop-field"><label>Surface Token</label><input id="insp-tok-surface" type="color" value="${tk.surface}"></div>
+                <div class="prop-field"><label>Text Token</label><input id="insp-tok-text" type="color" value="${tk.text}"></div>
+                <div class="prop-field"><label>Heading Font</label><select id="insp-tok-hfont">${CURATED_GOOGLE_FONTS.map(f => `<option value="${f}" ${tk.headingFont === f ? "selected" : ""}>${f}</option>`).join("")}</select></div>
+                <div class="prop-field"><label>Body Font</label><select id="insp-tok-bfont">${CURATED_GOOGLE_FONTS.map(f => `<option value="${f}" ${tk.bodyFont === f ? "selected" : ""}>${f}</option>`).join("")}</select></div>
+                <div class="prop-field" style="grid-column:span 2;"><label>Page Custom &lt;head&gt;</label><textarea id="insp-pg-head-code" rows="2" placeholder="<meta ...> or <style>...">${escapeHtml(pgCode.head)}</textarea></div>
+                <div class="prop-field" style="grid-column:span 2;"><label>Page Custom &lt;body&gt;</label><textarea id="insp-pg-body-code" rows="2" placeholder="<script>...</script>">${escapeHtml(pgCode.body)}</textarea></div>
+                <div class="prop-field" style="grid-column:span 2;"><label>Site-Wide Custom &lt;head&gt;</label><textarea id="insp-site-head-code" rows="2" placeholder="Shared analytics / meta">${escapeHtml(siteCode.head)}</textarea></div>
+                <div class="prop-field" style="grid-column:span 2;"><label>Site-Wide Custom &lt;body&gt;</label><textarea id="insp-site-body-code" rows="2">${escapeHtml(siteCode.body)}</textarea></div>
+              `;
+            })()}
           </div>
         </details>
 
@@ -276,8 +333,23 @@ export function renderInspector(studio, layer, onRender) {
         studio.notify("seo");
         if (!skipSelf) renderInspector(studio, null, onRender);
       });
+      box.querySelector("#insp-seo-canon").oninput = (e) => { seo.canonicalUrl = e.target.value; studio.notify("seo"); };
+      box.querySelector("#insp-seo-jsonld").onchange = (e) => { seo.jsonLdType = e.target.value; studio.notify("seo"); };
       box.querySelector("#insp-seo-lang").oninput = (e) => { seo.lang = e.target.value || "en"; studio.notify("seo"); };
       box.querySelector("#insp-seo-noindex").onchange = (e) => { seo.noindex = Boolean(e.target.checked); studio.notify("seo"); };
+
+      const tk = ensureProjectTokens(studio.state.project);
+      const siteCode = ensureProjectCustomCode(studio.state.project);
+      box.querySelector("#insp-tok-primary").oninput = (e) => studio.updateProjectToken("primary", e.target.value);
+      box.querySelector("#insp-tok-accent").oninput = (e) => studio.updateProjectToken("accent", e.target.value);
+      box.querySelector("#insp-tok-surface").oninput = (e) => studio.updateProjectToken("surface", e.target.value);
+      box.querySelector("#insp-tok-text").oninput = (e) => studio.updateProjectToken("text", e.target.value);
+      box.querySelector("#insp-tok-hfont").onchange = (e) => studio.updateProjectToken("headingFont", e.target.value);
+      box.querySelector("#insp-tok-bfont").onchange = (e) => studio.updateProjectToken("bodyFont", e.target.value);
+      box.querySelector("#insp-pg-head-code").oninput = (e) => { pg.customCode.head = e.target.value; studio.notify("custom-code"); };
+      box.querySelector("#insp-pg-body-code").oninput = (e) => { pg.customCode.body = e.target.value; studio.notify("custom-code"); };
+      box.querySelector("#insp-site-head-code").oninput = (e) => studio.updateProjectCustomCode("head", e.target.value);
+      box.querySelector("#insp-site-body-code").oninput = (e) => studio.updateProjectCustomCode("body", e.target.value);
 
       box.querySelector("#insp-set-home").onclick = () => { studio.setHomePageAcorn(pg.id); onRender(); };
       box.querySelector("#insp-dup-page").onclick = () => { studio.duplicatePageAcorn(pg.id); onRender(); };
@@ -337,6 +409,22 @@ export function renderInspector(studio, layer, onRender) {
             <option value="space-between" ${layout.justifyContent === "space-between" ? "selected" : ""}>Space Between</option>
           </select>
         </div>
+        <div class="prop-field">
+          <label>Flex Wrap</label>
+          <select id="insp-layout-wrap">
+            <option value="wrap" ${(layout.flexWrap || "wrap") === "wrap" ? "selected" : ""}>Wrap</option>
+            <option value="nowrap" ${layout.flexWrap === "nowrap" ? "selected" : ""}>No Wrap</option>
+          </select>
+        </div>
+        <div class="prop-field" style="grid-column:span 2;">
+          <label>Per-Side Padding (T / R / B / L px)</label>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;">
+            <input id="insp-pad-t" type="number" min="0" placeholder="T" value="${layer.padTop ?? ""}">
+            <input id="insp-pad-r" type="number" min="0" placeholder="R" value="${layer.padRight ?? ""}">
+            <input id="insp-pad-b" type="number" min="0" placeholder="B" value="${layer.padBottom ?? ""}">
+            <input id="insp-pad-l" type="number" min="0" placeholder="L" value="${layer.padLeft ?? ""}">
+          </div>
+        </div>
       </div>`
     : "";
 
@@ -353,12 +441,16 @@ export function renderInspector(studio, layer, onRender) {
         <div class="prop-field">
           <label>Font Family</label>
           <select id="insp-font-family">
-            <option value="" ${!htmlTarget.fontFamily ? "selected" : ""}>System Sans</option>
-            <option value="Inter, sans-serif" ${htmlTarget.fontFamily === "Inter, sans-serif" ? "selected" : ""}>Inter</option>
-            <option value="Georgia, serif" ${htmlTarget.fontFamily === "Georgia, serif" ? "selected" : ""}>Georgia Serif</option>
-            <option value="ui-monospace, Menlo, monospace" ${htmlTarget.fontFamily === "ui-monospace, Menlo, monospace" ? "selected" : ""}>Monospace</option>
+            ${buildFontOptionsHtml(htmlTarget.fontFamily)}
           </select>
         </div>
+        ${htmlTarget.type === "heading" ? `
+        <div class="prop-field">
+          <label>Heading Level</label>
+          <select id="insp-heading-lvl">
+            ${HEADING_LEVELS.map(h => `<option value="${h}" ${(htmlTarget.headingLevel || "h1") === h ? "selected" : ""}>${h.toUpperCase()}</option>`).join("")}
+          </select>
+        </div>` : ""}
         <div class="prop-field"><label>Font Size</label><input id="insp-html-fs" type="number" min="8" max="120" value="${htmlTarget.fontSize || 16}"></div>
         <div class="prop-field">
           <label>Font Weight</label>
@@ -414,6 +506,26 @@ export function renderInspector(studio, layer, onRender) {
   }
   if (htmlTarget.type === "button") {
     const curAct = htmlTarget.onClickAction || "none";
+    const actLabels = {
+      none: "None (Default Toast)",
+      navigate: "Navigate to Link",
+      "toggle-theme": "Toggle Dark / Light Theme",
+      "submit-form": "Submit Parent Form",
+      "dismiss-parent": "Dismiss Parent Banner",
+      "toggle-modal": "Open / Close Target Modal Container"
+    };
+    const modalCandidates = [];
+    const curPage = studio.getCurrentPageAcorn();
+    const curView = curPage ? getViewAcorn(curPage, state.currentViewport) : null;
+    const walkModals = (list) => {
+      for (const n of list || []) {
+        if (n.type === "group" && !isLeafAcorn(n)) {
+          modalCandidates.push(n);
+          walkModals(n.children);
+        }
+      }
+    };
+    walkModals(curView?.children);
     attrsHtml += `
       <div class="prop-grid">
         <div class="prop-field">
@@ -424,14 +536,34 @@ export function renderInspector(studio, layer, onRender) {
         </div>
         <div class="prop-field">
           <label>Icon Prefix</label>
-          <input id="insp-btn-icon" value="${escapeHtml(htmlTarget.icon || "")}" placeholder="e.g. ✦">
+          <input id="insp-btn-icon" value="${escapeHtml(htmlTarget.icon || "")}" placeholder="e.g. *">
         </div>
         <div class="prop-field" style="grid-column:span 2;">
           <label>On Click Behavior</label>
           <select id="insp-btn-action">
-            ${BUTTON_ON_CLICK_ACTIONS.map(a => `<option value="${a.id}" ${curAct === a.id ? "selected" : ""}>${escapeHtml(a.label)}</option>`).join("")}
+            ${BUTTON_ON_CLICK_ACTIONS.map(a => `<option value="${a}" ${curAct === a ? "selected" : ""}>${escapeHtml(actLabels[a] || a)}</option>`).join("")}
           </select>
         </div>
+        ${curAct === "toggle-modal" ? `
+        <div class="prop-field" style="grid-column:span 2;">
+          <label>Target Modal Container</label>
+          <select id="insp-btn-target-modal">
+            <option value="">Select Container...</option>
+            ${modalCandidates.map(c => `<option value="${c.id}" ${(htmlTarget.targetAcornId || "") === c.id ? "selected" : ""}>${escapeHtml(c.name)}</option>`).join("")}
+          </select>
+        </div>` : ""}
+      </div>`;
+  }
+  if (htmlTarget.type === "svg") {
+    attrsHtml += `
+      <div class="prop-grid">
+        <div class="prop-field" style="grid-column:span 2;">
+          <label>SVG Icon Preset</label>
+          <select id="insp-svg-preset">
+            ${Object.entries(SVG_ICON_PRESETS).map(([k, p]) => `<option value="${k}" ${(htmlTarget.svgPreset || "sparkle") === k ? "selected" : ""}>${escapeHtml(p.label)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="prop-field" style="grid-column:span 2;"><label>Inline SVG Markup</label><textarea id="insp-svg-markup" rows="3">${escapeHtml(htmlTarget.svgMarkup || "")}</textarea></div>
       </div>`;
   }
   if (htmlTarget.type === "select") {
@@ -578,15 +710,15 @@ export function renderInspector(studio, layer, onRender) {
           <div class="insp-item-row${isAct ? " is-active-preview" : ""}" data-item-row="${ch.id}">
             <span class="insp-item-name" title="${escapeHtml(ch.name)}">${escapeHtml(ch.name)}</span>
             <div class="insp-item-actions">
-              ${canPreview ? `<button type="button" class="insp-item-btn${isAct ? " is-on" : ""}" data-item-act="preview" data-item-id="${ch.id}" data-item-idx="${idx}" title="Preview on canvas">&bull;</button>` : ""}
-              <button type="button" class="insp-item-btn" data-item-act="open" data-item-id="${ch.id}" title="${isSubGrp ? "Focus Inside" : "Select Acorn"}">&rarr;</button>
-              <button type="button" class="insp-item-btn" data-item-act="up" data-item-id="${ch.id}" ${idx === 0 ? "disabled" : ""} title="Move Up">&#9650;</button>
-              <button type="button" class="insp-item-btn" data-item-act="down" data-item-id="${ch.id}" ${idx === children.length - 1 ? "disabled" : ""} title="Move Down">&#9660;</button>
-              <button type="button" class="insp-item-btn" data-item-act="rename" data-item-id="${ch.id}" title="Rename">&#9998;</button>
-              <button type="button" class="insp-item-btn" data-item-act="duplicate" data-item-id="${ch.id}" title="Duplicate">&#10697;</button>
-              <button type="button" class="insp-item-btn${isVis ? " is-on" : ""}" data-item-act="visible" data-item-id="${ch.id}" title="${isVis ? "Hide Item" : "Show Item"}">${isVis ? "&#128065;" : "&#9676;"}</button>
-              <button type="button" class="insp-item-btn${isLck ? " is-on" : ""}" data-item-act="lock" data-item-id="${ch.id}" title="${isLck ? "Unlock Item" : "Lock Item"}">${isLck ? "&#128274;" : "&#128275;"}</button>
-              <button type="button" class="insp-item-btn danger" data-item-act="delete" data-item-id="${ch.id}" title="Delete">&times;</button>
+              ${canPreview ? `<button type="button" class="insp-item-btn${isAct ? " is-on" : ""}" data-item-act="preview" data-item-id="${ch.id}" data-item-idx="${idx}" title="Preview on canvas">${ICONS.previewDot}</button>` : ""}
+              <button type="button" class="insp-item-btn" data-item-act="open" data-item-id="${ch.id}" title="${isSubGrp ? "Focus Inside" : "Select Acorn"}">${ICONS.focusOpen}</button>
+              <button type="button" class="insp-item-btn" data-item-act="up" data-item-id="${ch.id}" ${idx === 0 ? "disabled" : ""} title="Move Up">${ICONS.arrowUp}</button>
+              <button type="button" class="insp-item-btn" data-item-act="down" data-item-id="${ch.id}" ${idx === children.length - 1 ? "disabled" : ""} title="Move Down">${ICONS.arrowDown}</button>
+              <button type="button" class="insp-item-btn" data-item-act="rename" data-item-id="${ch.id}" title="Rename">${ICONS.edit}</button>
+              <button type="button" class="insp-item-btn" data-item-act="duplicate" data-item-id="${ch.id}" title="Duplicate">${ICONS.duplicate}</button>
+              <button type="button" class="insp-item-btn${isVis ? " is-on" : ""}" data-item-act="visible" data-item-id="${ch.id}" title="${isVis ? "Hide Item" : "Show Item"}">${isVis ? ICONS.eyeOpen : ICONS.eyeClosed}</button>
+              <button type="button" class="insp-item-btn${isLck ? " is-on" : ""}" data-item-act="lock" data-item-id="${ch.id}" title="${isLck ? "Unlock Item" : "Lock Item"}">${isLck ? ICONS.lockClosed : ICONS.lockOpen}</button>
+              <button type="button" class="insp-item-btn danger" data-item-act="delete" data-item-id="${ch.id}" title="Delete">${ICONS.trash}</button>
             </div>
           </div>`;
       }).join("");
@@ -605,10 +737,16 @@ export function renderInspector(studio, layer, onRender) {
 
     attrsHtml += `
       <div class="prop-grid" style="padding-top:6px;border-top:1px solid var(--border);">
-        <div class="prop-field" style="grid-column:span 2;">
+        <div class="prop-field">
           <label>Container Behavior / Widget Role</label>
           <select id="insp-widget-role">
             ${Object.entries(WIDGET_ROLE_LABELS).map(([k, lbl]) => `<option value="${k}" ${role === k ? "selected" : ""}>${escapeHtml(lbl)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="prop-field">
+          <label>Semantic HTML Tag</label>
+          <select id="insp-semantic-tag">
+            ${SEMANTIC_TAGS.map(t => `<option value="${t}" ${(layer.semanticTag || "") === t ? "selected" : ""}>&lt;${t}&gt;</option>`).join("")}
           </select>
         </div>
         ${role === "countdown" ? `<div class="prop-field" style="grid-column:span 2;"><label>Countdown Target Date/Time</label><input id="insp-cd-target" type="datetime-local" value="${escapeHtml((layer.targetDate || "2027-01-01T00:00").slice(0, 16))}"></div>` : ""}
@@ -691,6 +829,31 @@ export function renderInspector(studio, layer, onRender) {
           <label>Width % / cqi</label>
           <input id="insp-width-pct" type="number" min="5" max="100" value="${layer.widthPercent || 50}" ${!["percent", "cqi"].includes(sizing.widthMode) ? "disabled" : ""}>
         </div>
+        <div class="prop-field">
+          <label>Aspect Ratio</label>
+          <select id="insp-aspect-ratio">
+            ${ASPECT_RATIOS.map(ar => `<option value="${ar}" ${(layer.aspectRatio || "auto") === ar ? "selected" : ""}>${ar}</option>`).join("")}
+          </select>
+        </div>
+        <div class="prop-field">
+          <label>CSS Position</label>
+          <select id="insp-pos-mode">
+            ${POSITION_MODES.map(pm => `<option value="${pm}" ${(layer.positionMode || "flow") === pm ? "selected" : ""}>${pm}</option>`).join("")}
+          </select>
+        </div>
+        ${(layer.positionMode === "sticky") ? `<div class="prop-field"><label>Sticky Top (px)</label><input id="insp-sticky-top" type="number" value="${layer.stickyTop ?? 0}"></div>` : ""}
+        ${(layer.positionMode === "fixed") ? `<div class="prop-field"><label>Fixed Corner</label><select id="insp-fixed-anchor">${["bottom-right", "bottom-left", "top-right", "top-left"].map(a => `<option value="${a}" ${(layer.fixedAnchor || "bottom-right") === a ? "selected" : ""}>${a}</option>`).join("")}</select></div>` : ""}
+        <div class="prop-field" style="grid-column:span 2;">
+          <label>Min/Max Bounds (minW / maxW / minH / maxH)</label>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;">
+            <input id="insp-min-w" type="number" min="0" placeholder="minW" value="${layer.minWidth ?? ""}">
+            <input id="insp-max-w" type="number" min="0" placeholder="maxW" value="${layer.maxWidth ?? ""}">
+            <input id="insp-min-h" type="number" min="0" placeholder="minH" value="${layer.minHeight ?? ""}">
+            <input id="insp-max-h" type="number" min="0" placeholder="maxH" value="${layer.maxHeight ?? ""}">
+          </div>
+        </div>
+        <div class="prop-field"><label>Grid Col Span</label><input id="insp-grid-cspan" type="number" min="1" max="12" value="${layer.gridColSpan ?? 1}"></div>
+        <div class="prop-field"><label>Grid Row Span</label><input id="insp-grid-rspan" type="number" min="1" max="12" value="${layer.gridRowSpan ?? 1}"></div>
       </div>
       ${containerLayoutHtml}
     </details>
@@ -702,9 +865,29 @@ export function renderInspector(studio, layer, onRender) {
 
     <details class="insp-section" open>
       <summary>Box &amp; Effects</summary>
+      ${(() => {
+        const stObj = inspBoxStateMode === "hover" ? (layer.hoverState || {}) : inspBoxStateMode === "focus" ? (layer.focusState || {}) : null;
+        const curFill = stObj ? (stObj.fill || boxTarget.fill || "#ffffff") : (boxTarget.fill || "#ffffff");
+        const curBorder = stObj ? (stObj.borderColor || boxTarget.borderColor || "#cbd5e1") : (boxTarget.borderColor || boxTarget.stroke || "#cbd5e1");
+        const curText = stObj ? (stObj.color || htmlTarget.color || "#18181b") : (htmlTarget.color || "#18181b");
+        const curShadow = stObj ? (stObj.boxShadow || boxTarget.boxShadow || "none") : (boxTarget.boxShadow || "none");
+        return `
+      <div style="display:flex;gap:4px;margin-bottom:8px;">
+        <button type="button" class="btn ${inspBoxStateMode === "normal" ? "active" : ""}" data-state-mode="normal" style="flex:1;padding:3px 6px;font-size:10.5px;">Normal</button>
+        <button type="button" class="btn ${inspBoxStateMode === "hover" ? "active" : ""}" data-state-mode="hover" style="flex:1;padding:3px 6px;font-size:10.5px;">:hover</button>
+        <button type="button" class="btn ${inspBoxStateMode === "focus" ? "active" : ""}" data-state-mode="focus" style="flex:1;padding:3px 6px;font-size:10.5px;">:focus</button>
+      </div>
       <div class="prop-grid">
-        <div class="prop-field"><label>Fill</label><input id="insp-box-fill" type="color" value="${boxTarget.fill || "#ffffff"}"></div>
-        <div class="prop-field"><label>Border Color</label><input id="insp-border-color" type="color" value="${boxTarget.borderColor || boxTarget.stroke || "#cbd5e1"}"></div>
+        <div class="prop-field"><label>${inspBoxStateMode === "normal" ? "Fill" : `${inspBoxStateMode} Fill`}</label><input id="${inspBoxStateMode === "normal" ? "insp-box-fill" : "insp-st-fill"}" type="color" value="${curFill}"></div>
+        <div class="prop-field"><label>${inspBoxStateMode === "normal" ? "Border Color" : `${inspBoxStateMode} Border`}</label><input id="${inspBoxStateMode === "normal" ? "insp-border-color" : "insp-st-border"}" type="color" value="${curBorder}"></div>
+        ${inspBoxStateMode !== "normal" ? `
+        <div class="prop-field"><label>${inspBoxStateMode} Text Color</label><input id="insp-st-color" type="color" value="${curText}"></div>
+        <div class="prop-field"><label>${inspBoxStateMode} Shadow</label><select id="insp-st-shadow">${["none", "sm", "md", "lg"].map(s => `<option value="${s}" ${curShadow === s ? "selected" : ""}>${s}</option>`).join("")}</select></div>
+        <div class="prop-field"><label>Scale</label><input id="insp-st-scale" type="number" step="0.02" min="0.5" max="1.5" value="${stObj.scale ?? 1}"></div>
+        <div class="prop-field"><label>Translate Y (px)</label><input id="insp-st-ty" type="number" min="-40" max="40" value="${stObj.translateY ?? 0}"></div>
+        <div class="prop-field"><label>Transition (ms)</label><input id="insp-trans-ms" type="number" min="0" max="2000" step="20" value="${layer.transitionMs ?? 200}"></div>
+        <div class="prop-field"><label>Easing</label><select id="insp-trans-ease">${["ease", "ease-in-out", "linear", "cubic-bezier(0.22,1,0.36,1)"].map(es => `<option value="${es}" ${(layer.transitionEase || "ease") === es ? "selected" : ""}>${es.startsWith("cubic") ? "Spring" : es}</option>`).join("")}</select></div>
+        ` : `
         <div class="prop-field"><label>Border Width (px)</label><input id="insp-border-width" type="number" min="0" max="24" value="${boxTarget.borderWidth || 0}"></div>
         <div class="prop-field"><label>Border Radius (px)</label><input id="insp-box-radius" type="number" min="0" max="100" value="${boxTarget.radius || 0}"></div>
         <div class="prop-field">
@@ -724,6 +907,16 @@ export function renderInspector(studio, layer, onRender) {
             <option value="auto" ${layer.overflow === "auto" ? "selected" : ""}>Auto Scroll</option>
           </select>
         </div>
+        <div class="prop-field"><label>Backdrop Blur (px)</label><input id="insp-backdrop-blur" type="number" min="0" max="40" value="${layer.backdropBlur || 0}"></div>
+        <div class="prop-field"><label>CSS Blur (px)</label><input id="insp-filter-blur" type="number" min="0" max="20" value="${layer.filterBlur || 0}"></div>
+        <div class="prop-field"><label>Grayscale (%)</label><input id="insp-filter-gray" type="number" min="0" max="100" value="${layer.filterGrayscale || 0}"></div>
+        ${(isContainer || ["shape", "circle"].includes(htmlTarget.type)) ? `
+        <label class="prop-check" style="margin-top:14px;"><input type="checkbox" id="insp-grad-on" ${boxTarget.gradientEnabled ? "checked" : ""}> Gradient Fill</label>
+        <div class="prop-field"><label>Grad Start</label><input id="insp-grad-start" type="color" value="${boxTarget.gradientStart || "#2563eb"}"></div>
+        <div class="prop-field"><label>Grad End</label><input id="insp-grad-end" type="color" value="${boxTarget.gradientEnd || "#8b5cf6"}"></div>
+        <div class="prop-field" style="grid-column:span 2;"><label>Gradient Dir</label><select id="insp-grad-dir">${["135deg", "180deg", "90deg", "45deg", "0deg"].map(d => `<option value="${d}" ${(boxTarget.gradientDir || "135deg") === d ? "selected" : ""}>${d}</option>`).join("")}</select></div>
+        ` : ""}
+        `}
         <div class="prop-field">
           <label>Hover Effect</label>
           <select id="insp-hover-fx">
@@ -737,12 +930,14 @@ export function renderInspector(studio, layer, onRender) {
           </select>
         </div>
         <div class="prop-field" style="grid-column:span 2;"><label>Opacity (${Math.round((layer.opacity ?? 1) * 100)}%)</label><input id="insp-opacity" type="range" min="0.1" max="1" step="0.05" value="${layer.opacity ?? 1}"></div>
-      </div>
+      </div>`;
+      })()}
     </details>
 
     <details class="insp-section" open>
       <summary>HTML Attributes &amp; Sync</summary>
       ${attrsHtml}
+      <div class="prop-field" style="margin-bottom:6px;"><label>ARIA Label (Accessibility)</label><input id="insp-aria-label" value="${escapeHtml(htmlTarget.ariaLabel || layer.ariaLabel || "")}" placeholder="Optional screen-reader label"></div>
       ${canConvertComposite ? `<button class="btn primary" id="insp-convert-container" style="width:100%;margin-bottom:8px;">Convert to Editable Container</button>` : ""}
       ${canGlobal ? `<label class="prop-check" style="margin-bottom:8px;"><input type="checkbox" id="insp-is-global" ${layer.isGlobal ? "checked" : ""}> Global Master Acorn (Sync across all Pages)</label>` : ""}
       <div class="prop-field" style="margin-bottom:6px;">
@@ -786,9 +981,41 @@ export function renderInspector(studio, layer, onRender) {
   box.querySelector("#insp-sizing-w").onchange = (e) => { studio.updateChildSizing(layer, { widthMode: e.target.value }); onRender(); };
   box.querySelector("#insp-sizing-h").onchange = (e) => { studio.updateChildSizing(layer, { heightMode: e.target.value }); onRender(); };
   box.querySelector("#insp-width-pct").oninput = (e) => { studio.updateChildSizing(layer, {}, Number(e.target.value) || 50); onRender({ skipInspector: true }); };
+  box.querySelector("#insp-aspect-ratio").onchange = (e) => updateProp("aspectRatio", e.target.value, true);
+  box.querySelector("#insp-pos-mode").onchange = (e) => updateProp("positionMode", e.target.value, false);
+  const stTop = box.querySelector("#insp-sticky-top");
+  if (stTop) stTop.oninput = (e) => updateProp("stickyTop", Number(e.target.value) || 0, true);
+  const fxAnc = box.querySelector("#insp-fixed-anchor");
+  if (fxAnc) fxAnc.onchange = (e) => updateProp("fixedAnchor", e.target.value, true);
+  const parseOptNum = (v) => (v === "" ? undefined : Math.max(0, Number(v) || 0));
+  box.querySelector("#insp-min-w").oninput = (e) => updateProp("minWidth", parseOptNum(e.target.value), true);
+  box.querySelector("#insp-max-w").oninput = (e) => updateProp("maxWidth", parseOptNum(e.target.value), true);
+  box.querySelector("#insp-min-h").oninput = (e) => updateProp("minHeight", parseOptNum(e.target.value), true);
+  box.querySelector("#insp-max-h").oninput = (e) => updateProp("maxHeight", parseOptNum(e.target.value), true);
+  box.querySelector("#insp-grid-cspan").oninput = (e) => updateProp("gridColSpan", Math.max(1, Number(e.target.value) || 1), true);
+  box.querySelector("#insp-grid-rspan").oninput = (e) => updateProp("gridRowSpan", Math.max(1, Number(e.target.value) || 1), true);
   box.querySelector("#insp-opacity").oninput = (e) => updateProp("opacity", Number(e.target.value), true);
   box.querySelector("#insp-hover-fx").onchange = (e) => updateProp("hoverEffect", e.target.value, true);
   box.querySelector("#insp-scroll-rev").onchange = (e) => updateProp("scrollReveal", e.target.value, true);
+
+  box.querySelectorAll("[data-state-mode]").forEach(btn => {
+    btn.onclick = () => { inspBoxStateMode = btn.dataset.stateMode; onRender(); };
+  });
+  if (inspBoxStateMode !== "normal") {
+    const stateKey = inspBoxStateMode === "hover" ? "hoverState" : "focusState";
+    const patchState = (k, v) => {
+      const next = { ...(layer[stateKey] || {}), [k]: v };
+      updateProp(stateKey, next, true);
+    };
+    const stF = box.querySelector("#insp-st-fill"); if (stF) stF.oninput = (e) => patchState("fill", e.target.value);
+    const stB = box.querySelector("#insp-st-border"); if (stB) stB.oninput = (e) => patchState("borderColor", e.target.value);
+    const stC = box.querySelector("#insp-st-color"); if (stC) stC.oninput = (e) => patchState("color", e.target.value);
+    const stS = box.querySelector("#insp-st-shadow"); if (stS) stS.onchange = (e) => patchState("boxShadow", e.target.value);
+    const stSc = box.querySelector("#insp-st-scale"); if (stSc) stSc.oninput = (e) => patchState("scale", Number(e.target.value) || 1);
+    const stTy = box.querySelector("#insp-st-ty"); if (stTy) stTy.oninput = (e) => patchState("translateY", Number(e.target.value) || 0);
+    const tMs = box.querySelector("#insp-trans-ms"); if (tMs) tMs.oninput = (e) => updateProp("transitionMs", Math.max(0, Number(e.target.value) || 0), true);
+    const tEase = box.querySelector("#insp-trans-ease"); if (tEase) tEase.onchange = (e) => updateProp("transitionEase", e.target.value, true);
+  }
 
   if (isContainer) {
     box.querySelector("#insp-layout-mode").onchange = (e) => { studio.updateContainerLayout(layer, { mode: e.target.value }); onRender(); };
@@ -797,6 +1024,13 @@ export function renderInspector(studio, layer, onRender) {
     box.querySelector("#insp-layout-gap").oninput = (e) => { studio.updateContainerLayout(layer, { gap: Math.max(0, Number(e.target.value) || 0) }); onRender({ skipInspector: true }); };
     box.querySelector("#insp-layout-align").onchange = (e) => { studio.updateContainerLayout(layer, { alignItems: e.target.value }); onRender(); };
     box.querySelector("#insp-layout-justify").onchange = (e) => { studio.updateContainerLayout(layer, { justifyContent: e.target.value }); onRender(); };
+    box.querySelector("#insp-layout-wrap").onchange = (e) => { studio.updateContainerLayout(layer, { flexWrap: e.target.value }); onRender(); };
+    [["#insp-pad-t", "padTop"], ["#insp-pad-r", "padRight"], ["#insp-pad-b", "padBottom"], ["#insp-pad-l", "padLeft"]].forEach(([sel, pk]) => {
+      const pEl = box.querySelector(sel);
+      if (pEl) pEl.oninput = (e) => updateProp(pk, parseOptNum(e.target.value), true);
+    });
+    const semTag = box.querySelector("#insp-semantic-tag");
+    if (semTag) semTag.onchange = (e) => updateProp("semanticTag", e.target.value, true);
     box.querySelector("#insp-form-action").oninput = (e) => updateProp("formAction", e.target.value, true);
     box.querySelector("#insp-form-method").onchange = (e) => updateProp("formMethod", e.target.value, true);
     box.querySelector("#insp-form-msg").oninput = (e) => updateProp("formSuccessMsg", e.target.value, true);
@@ -809,6 +1043,7 @@ export function renderInspector(studio, layer, onRender) {
   bindHtml("#insp-html-text", "text");
   bindHtml("#insp-html-ph", "placeholder");
   bindHtml("#insp-font-family", "fontFamily", v => v, "onchange");
+  bindHtml("#insp-heading-lvl", "headingLevel", v => v, "onchange");
   bindHtml("#insp-html-fs", "fontSize", v => Math.max(8, Number(v) || 14));
   bindHtml("#insp-font-weight", "fontWeight", v => v, "onchange");
   bindHtml("#insp-text-align", "textAlign", v => v, "onchange");
@@ -821,7 +1056,30 @@ export function renderInspector(studio, layer, onRender) {
   bindHtml("#insp-border-width", "borderWidth", v => Math.max(0, Number(v) || 0));
   bindHtml("#insp-box-radius", "radius", v => Math.max(0, Number(v) || 0));
   bindHtml("#insp-box-shadow", "boxShadow", v => v, "onchange");
-  box.querySelector("#insp-overflow").onchange = (e) => updateProp("overflow", e.target.value, true);
+  const ovEl = box.querySelector("#insp-overflow");
+  if (ovEl) ovEl.onchange = (e) => updateProp("overflow", e.target.value, true);
+  const bBlurEl = box.querySelector("#insp-backdrop-blur");
+  if (bBlurEl) bBlurEl.oninput = (e) => updateProp("backdropBlur", Math.max(0, Number(e.target.value) || 0), true);
+  const fBlurEl = box.querySelector("#insp-filter-blur");
+  if (fBlurEl) fBlurEl.oninput = (e) => updateProp("filterBlur", Math.max(0, Number(e.target.value) || 0), true);
+  const fGrayEl = box.querySelector("#insp-filter-gray");
+  if (fGrayEl) fGrayEl.oninput = (e) => updateProp("filterGrayscale", Math.max(0, Math.min(100, Number(e.target.value) || 0)), true);
+  const gradOn = box.querySelector("#insp-grad-on");
+  if (gradOn) gradOn.onchange = (e) => updateHtmlProp("gradientEnabled", Boolean(e.target.checked), false);
+  bindHtml("#insp-grad-start", "gradientStart");
+  bindHtml("#insp-grad-end", "gradientEnd");
+  bindHtml("#insp-grad-dir", "gradientDir", v => v, "onchange");
+  bindHtml("#insp-aria-label", "ariaLabel");
+  const svgPre = box.querySelector("#insp-svg-preset");
+  if (svgPre) {
+    svgPre.onchange = (e) => {
+      const p = SVG_ICON_PRESETS[e.target.value];
+      updateHtmlProp("svgPreset", e.target.value, true);
+      if (p) updateHtmlProp("svgMarkup", p.markup, false);
+    };
+  }
+  bindHtml("#insp-svg-markup", "svgMarkup");
+  bindHtml("#insp-btn-target-modal", "targetAcornId", v => v, "onchange");
 
   bindHtml("#insp-html-src", "src");
   bindImageField(box, "insp-img-src", `${layer.name}`, (val, effects, skipSelf) => {
@@ -903,7 +1161,8 @@ export function renderInspector(studio, layer, onRender) {
 
   bindHtml("#insp-btn-variant", "buttonVariant", v => v, "onchange");
   bindHtml("#insp-btn-icon", "icon");
-  bindHtml("#insp-btn-action", "onClickAction", v => v, "onchange");
+  const btnActEl = box.querySelector("#insp-btn-action");
+  if (btnActEl) btnActEl.onchange = (e) => { updateHtmlProp("onClickAction", e.target.value, false); };
   const selOpts = box.querySelector("#insp-sel-opts");
   if (selOpts) {
     selOpts.oninput = (e) => {

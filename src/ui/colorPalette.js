@@ -1,4 +1,4 @@
-import { getLeafHtmlChild } from "../core/schema.js";
+import { ensureProjectTokens, getLeafHtmlChild } from "../core/schema.js";
 
 /** Normalize any 3/6-digit hex color into lowercase `#rrggbb`. */
 export function normalizeHex(hex, fallback = "#2563eb") {
@@ -151,6 +151,15 @@ export function initColorPalette(studio, closeFlyouts, onRender) {
           `<button type="button" class="clr-chip" data-chip-hex="${hex}" title="${hex}" style="background:${hex};"></button>`
         ).join("")}
       </div>
+      <div class="clr-divider"></div>
+      <div class="clr-sub">Design Tokens</div>
+      <div class="clr-swatches">
+        ${[["primary", "Primary"], ["secondary", "Secondary"], ["surface", "Surface"], ["text", "Text"], ["accent", "Accent"]].map(([tk, tLbl]) => {
+          const tHex = normalizeHex(ensureProjectTokens(studio.state.project)[tk], "#2563eb");
+          return `<button type="button" class="clr-chip" data-token-hex="${tHex}" data-token-key="${tk}" title="${tLbl} (${tHex}) — Click to pick" style="background:${tHex};"></button>`;
+        }).join("")}
+        <button type="button" class="btn" id="clr-save-token" title="Save FG color as Primary token" style="padding:2px 6px;font-size:10px;margin-left:auto;">Save Primary</button>
+      </div>
       ${statusMsg ? `<div class="clr-status">${statusMsg}</div>` : ""}
     `;
 
@@ -239,6 +248,21 @@ export function initColorPalette(studio, closeFlyouts, onRender) {
         renderPopover();
       };
     });
+    fly.querySelectorAll("[data-token-hex]").forEach(btn => {
+      btn.onclick = () => {
+        setActiveColor(btn.dataset.tokenHex);
+        renderPopover();
+      };
+    });
+    const saveTokBtn = fly.querySelector("#clr-save-token");
+    if (saveTokBtn) {
+      saveTokBtn.onclick = () => {
+        studio.updateProjectToken("primary", normalizeHex(studio.state.fgColor));
+        statusMsg = "Saved Primary design token!";
+        renderPopover();
+        onRender();
+      };
+    }
   };
 
   const openColorPopover = (target) => {

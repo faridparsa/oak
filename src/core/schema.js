@@ -4,6 +4,7 @@ import {
   DEFAULT_CONTAINER_LAYOUT,
   DEFAULT_PAGE_BACKGROUND,
   DEFAULT_PAGE_TYPOGRAPHY,
+  DEFAULT_PROJECT_TOKENS,
   DEFAULT_RULER_ENABLED,
   DEFAULT_VIEW_HEIGHT,
   DEFAULT_VIEWPORT,
@@ -57,9 +58,33 @@ export function ensurePageMetadata(page) {
     ogImage: page.seo?.ogImage ?? "",
     favicon: page.seo?.favicon ?? "",
     lang: page.seo?.lang || "en",
-    noindex: Boolean(page.seo?.noindex)
+    noindex: Boolean(page.seo?.noindex),
+    canonicalUrl: page.seo?.canonicalUrl ?? "",
+    jsonLdType: page.seo?.jsonLdType ?? ""
+  };
+  page.customCode = {
+    head: page.customCode?.head ?? "",
+    body: page.customCode?.body ?? ""
   };
   return page;
+}
+
+export function ensureProjectTokens(project) {
+  if (!project || typeof project !== "object") return { ...DEFAULT_PROJECT_TOKENS };
+  project.tokens = {
+    ...DEFAULT_PROJECT_TOKENS,
+    ...(project.tokens && typeof project.tokens === "object" ? project.tokens : {})
+  };
+  return project.tokens;
+}
+
+export function ensureProjectCustomCode(project) {
+  if (!project || typeof project !== "object") return { head: "", body: "" };
+  project.customCode = {
+    head: project.customCode?.head ?? "",
+    body: project.customCode?.body ?? ""
+  };
+  return project.customCode;
 }
 
 /** Create a PAGE Acorn containing all 4 VIEW Acorns. */
@@ -217,7 +242,7 @@ export function createDefaultOakProject(name = "Untitled.oak") {
   }, null);
   ensureRootGuides(root);
 
-  return {
+  const proj = {
     schemaVersion: OAK_SCHEMA_VERSION,
     name,
     settings: {
@@ -228,8 +253,13 @@ export function createDefaultOakProject(name = "Untitled.oak") {
     },
     root,
     components: [],
-    navigation: createDefaultNavigation(homePage.id)
+    navigation: createDefaultNavigation(homePage.id),
+    tokens: { ...DEFAULT_PROJECT_TOKENS },
+    customCode: { head: "", body: "" }
   };
+  ensureProjectTokens(proj);
+  ensureProjectCustomCode(proj);
+  return proj;
 }
 
 /** Return all PAGE Acorns under the Oak root. */
@@ -474,7 +504,7 @@ export function reflowContainerChildren(container, prevW = null, prevH = null) {
   }
 
   if (layout.mode === "flex-row") {
-    // Wrap children into horizontal rows
+    const canWrap = (layout.flexWrap || "wrap") !== "nowrap";
     const rows = [];
     let currentRow = [];
     let currentRowW = 0;
@@ -488,7 +518,7 @@ export function reflowContainerChildren(container, prevW = null, prevH = null) {
         nomW = Math.min(innerW, Math.max(16, nomW));
       }
       const needed = currentRow.length === 0 ? nomW : nomW + gap;
-      if (currentRow.length > 0 && currentRowW + needed > innerW) {
+      if (canWrap && currentRow.length > 0 && currentRowW + needed > innerW) {
         rows.push(currentRow);
         currentRow = [{ child, nomW }];
         currentRowW = nomW;
@@ -602,48 +632,53 @@ export function reflowContainerChildren(container, prevW = null, prevH = null) {
   if (layout.mode === "grid") {
     const cols = Math.max(1, Number(layout.gridCols || 2));
     const cellW = Math.max(16, Math.floor((innerW - gap * (cols - 1)) / cols));
-    const rowCount = Math.ceil(children.length / cols);
     const anyRowFill = children.some(c => c.sizing?.heightMode === "fill");
-    const fillRowH = anyRowFill && rowCount > 0
-      ? Math.max(24, Math.floor((innerH - gap * Math.max(0, rowCount - 1)) / rowCount))
+    const rowCountEst = Math.max(1, Math.ceil(children.length / cols));
+    const fillRowH = anyRowFill
+      ? Math.max(24, Math.floor((innerH - gap * Math.max(0, rowCountEst - 1)) / rowCountEst))
       : 0;
 
+    let colCursor = 0;
     let cursorY = pad;
-    for (let r = 0; r < rowCount; r++) {
-      const rowSlice = children.slice(r * cols, (r + 1) * cols);
-      const naturalRowH = Math.max(24, ...rowSlice.map(c => c.height || 32));
-      const rowH = anyRowFill ? fillRowH : naturalRowH;
+    let rowMaxH = 24;
+    const flushRow = () => {
+      cursorY += rowMaxH + gap;
+      colCursor = 0;
+      rowMaxH = 24;
+    };
 
-      rowSlice.forEach((child, colIdx) => {
-        const oldW = child.width || 120;
-        const oldH = child.height || 32;
-        const sizing = child.sizing || DEFAULT_CHILD_SIZING;
+    for (const child of children) {
+      const colSpan = Math.max(1, Math.min(cols, Number(child.gridColSpan) || 1));
+      const rowSpan = Math.max(1, Number(child.gridRowSpan) || 1);
+      if (colCursor > 0 && colCursor + colSpan > cols) {
+        flushRow();
+      }
+      const oldW = child.width || 120;
+      const oldH = child.height || 32;
+      const sizing = child.sizing || DEFAULT_CHILD_SIZING;
+      const spanW = colSpan * cellW + Math.max(0, colSpan - 1) * gap;
 
-        let w = cellW;
-        if (alignItems !== "stretch" && sizing.widthMode === "fixed") {
-          w = Math.min(cellW, Math.max(16, oldW));
-        }
-        let h = oldH;
-        if (alignItems === "stretch" || sizing.heightMode === "fill") {
-          h = rowH;
-        }
+      let w = spanW;
+      if (alignItems !== "stretch" && sizing.widthMode === "fixed") {
+        w = Math.min(spanW, Math.max(16, oldW));
+      }
+      let h = oldH;
+      if (sizing.heightMode === "fill") {
+        h = Math.max(oldH, (anyRowFill ? fillRowH : 48) * rowSpan + Math.max(0, rowSpan - 1) * gap);
+      }
+      rowMaxH = Math.max(rowMaxH, Math.ceil(h / rowSpan));
 
-        let x = pad + colIdx * (cellW + gap);
-        if (alignItems === "center") x += Math.round((cellW - w) / 2);
-        else if (alignItems === "flex-end") x += Math.max(0, cellW - w);
+      let x = pad + colCursor * (cellW + gap);
+      if (alignItems === "center") x += Math.round((spanW - w) / 2);
+      else if (alignItems === "flex-end") x += Math.max(0, spanW - w);
 
-        let y = cursorY;
-        if (alignItems === "center") y += Math.round((rowH - h) / 2);
-        else if (alignItems === "flex-end") y += Math.max(0, rowH - h);
-
-        child.x = Math.round(x);
-        child.y = Math.round(y);
-        child.width = Math.round(w);
-        child.height = Math.round(h);
-        recurseChild(child, oldW, oldH);
-      });
-
-      cursorY += rowH + gap;
+      child.x = Math.round(x);
+      child.y = Math.round(cursorY);
+      child.width = Math.round(w);
+      child.height = Math.round(h);
+      recurseChild(child, oldW, oldH);
+      colCursor += colSpan;
+      if (colCursor >= cols) flushRow();
     }
     return;
   }

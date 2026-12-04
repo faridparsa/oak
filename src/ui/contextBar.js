@@ -1,5 +1,6 @@
 import { REPETITIVE_WIDGET_ADD_LABELS, VIEWPORTS } from "../core/constants.js";
 import { getLeafHtmlChild, isLeafAcorn, setAcornBox } from "../core/schema.js";
+import { ICONS } from "./icons.js";
 
 export function renderContextBar(studio, onRender) {
   const bar = document.getElementById("context-bar");
@@ -50,8 +51,8 @@ export function renderContextBar(studio, onRender) {
       ${isContainer ? `<button class="btn" id="ctx-ungroup-btn">Ungroup</button>` : ""}
       ${addLabel ? `<button class="btn primary" id="ctx-widget-add-btn">${addLabel}</button>` : ""}
       <div class="ctx-sep"></div>
-      <button class="btn" id="ctx-dup-btn">Duplicate</button>
-      <button class="btn" id="ctx-del-btn" style="color:#f87171;">Delete</button>
+      <button class="btn" id="ctx-dup-btn" style="display:inline-flex;align-items:center;gap:4px;">${ICONS.duplicate}<span>Duplicate</span></button>
+      <button class="btn" id="ctx-del-btn" style="color:#f87171;display:inline-flex;align-items:center;gap:4px;">${ICONS.trash}<span>Delete</span></button>
     `;
     bar.querySelector("#ctx-rotate-input").oninput = (e) => {
       setAcornBox(l, { rotation: Number(e.target.value) || 0 });

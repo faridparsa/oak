@@ -1014,12 +1014,27 @@ export function renderCanvasStage(studio, onRender) {
       });
       el.appendChild(innerWrap);
       if (layer.fill) el.style.backgroundColor = layer.fill;
+      const cBgLayers = [];
+      if (layer.gradientEnabled) {
+        cBgLayers.push(`linear-gradient(${layer.gradientDir || "135deg"}, ${layer.gradientStart || "#2563eb"}, ${layer.gradientEnd || "#8b5cf6"})`);
+      }
       if (layer.backgroundImage) {
-        el.style.backgroundImage = `url('${layer.backgroundImage}')`;
+        cBgLayers.push(`url('${layer.backgroundImage}')`);
         el.style.backgroundSize = layer.backgroundSize || "cover";
         el.style.backgroundPosition = layer.backgroundPosition || "50% 50%";
         el.style.backgroundRepeat = "no-repeat";
       }
+      if (cBgLayers.length) el.style.backgroundImage = cBgLayers.join(", ");
+      if (layer.backdropBlur && Number(layer.backdropBlur) > 0) {
+        const bf = `blur(${Number(layer.backdropBlur)}px)`;
+        el.style.backdropFilter = bf;
+        el.style.webkitBackdropFilter = bf;
+      }
+      const cf = [];
+      if (layer.filterBlur && Number(layer.filterBlur) > 0) cf.push(`blur(${Number(layer.filterBlur)}px)`);
+      if (layer.filterGrayscale && Number(layer.filterGrayscale) > 0) cf.push(`grayscale(${Number(layer.filterGrayscale)}%)`);
+      if (cf.length) el.style.filter = cf.join(" ");
+      if (layer.aspectRatio && layer.aspectRatio !== "auto") el.style.aspectRatio = layer.aspectRatio;
       if (layer.radius !== undefined) el.style.borderRadius = layer.radius + "px";
       if (layer.borderWidth && Number(layer.borderWidth) > 0) {
         el.style.border = `${layer.borderWidth}px solid ${layer.borderColor || "#3b82f6"}`;

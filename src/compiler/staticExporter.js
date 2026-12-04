@@ -1,12 +1,60 @@
-import { DEFAULT_CONTAINER_LAYOUT, VIEWPORTS } from "../core/constants.js";
+import { CURATED_GOOGLE_FONTS, DEFAULT_CONTAINER_LAYOUT, VIEWPORTS } from "../core/constants.js";
 import {
+  ensureProjectCustomCode,
   ensureProjectNavigation,
+  ensureProjectTokens,
   getLeafHtmlChild,
   getPageAcorns,
   getViewAcorn,
   isLeafAcorn
 } from "../core/schema.js";
 import { escapeHtml, formatRichInlineText } from "../ui/renderElement.js";
+
+const SEMANTIC_CONTAINER_TAGS = new Set(["div", "header", "nav", "main", "section", "article", "aside", "footer"]);
+
+function sanitizeStaticSvg(raw) {
+  let s = String(raw || "").trim();
+  if (!s.includes("<svg")) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/></svg>';
+  }
+  s = s.replace(/<script[\s\S]*?<\/script>/gi, "");
+  s = s.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+  s = s.replace(/javascript:/gi, "");
+  return s;
+}
+
+function collectGoogleFontFamilies(project, pages) {
+  const tokens = ensureProjectTokens(project);
+  const candidates = new Set();
+  if (tokens.headingFont) candidates.add(tokens.headingFont);
+  if (tokens.bodyFont) candidates.add(tokens.bodyFont);
+  const scanNode = (n) => {
+    if (!n || typeof n !== "object") return;
+    if (n.fontFamily) {
+      for (const gf of CURATED_GOOGLE_FONTS) {
+        if (String(n.fontFamily).includes(gf)) candidates.add(gf);
+      }
+    }
+    for (const c of n.children || []) scanNode(c);
+  };
+  for (const p of pages) {
+    if (p.typography?.fontFamily) {
+      for (const gf of CURATED_GOOGLE_FONTS) {
+        if (String(p.typography.fontFamily).includes(gf)) candidates.add(gf);
+      }
+    }
+    for (const v of p.children || []) scanNode(v);
+  }
+  return CURATED_GOOGLE_FONTS.filter(f => candidates.has(f));
+}
+
+function buildGoogleFontsHref(families) {
+  if (!families || !families.length) return "";
+  const query = families
+    .map(f => `family=${encodeURIComponent(f).replace(/%20/g, "+")}:wght@400;500;600;700`)
+    .join("&");
+  return `https://fonts.googleapis.com/css2?${query}&display=swap`;
+}
 
 function pxToRem(px) {
   const val = Number(px || 0) / 16;
@@ -209,6 +257,9 @@ function renderStaticNodeHtml(node, currentPageId, pageHrefMap, navigation, bund
   const el = leafChild || node;
   const hoverCls = node.hoverEffect && node.hoverEffect !== "none" ? ` oak-hover-${node.hoverEffect}` : "";
   const revealAttr = node.scrollReveal && node.scrollReveal !== "none" ? ` data-oak-reveal="${escapeHtml(node.scrollReveal)}"` : "";
+  const acornIdAttr = ` data-oak-acorn-id="${escapeHtml(node.id)}"`;
+  const customAria = el.ariaLabel || node.ariaLabel || "";
+  const customAriaAttr = customAria ? ` aria-label="${escapeHtml(customAria)}"` : "";
   const cls = `oak-acorn acorn-${sanitizeClassId(node.id)}${hoverCls}`;
   const linkHref = node.linkTo && pageHrefMap.get(node.linkTo)
     ? pageHrefMap.get(node.linkTo)
@@ -470,16 +521,18 @@ ${indent}</section>`;
         const actionAttr = node.formAction ? ` action="${escapeHtml(node.formAction)}"` : ' data-oak-inline-form="true"';
         const methodAttr = ` method="${escapeHtml(node.formMethod || "POST")}"`;
         const successMsg = escapeHtml(node.formSuccessMsg || "Thank you! Submission received.");
-        inner = `${indent}<form class="${cls} oak-container oak-form" aria-label="${escapeHtml(node.name)}"${actionAttr}${methodAttr}${revealAttr}>\n${childrenHtml}\n${indent}  <div class="oak-form-status" role="status" aria-live="polite" style="display:none;">${successMsg}</div>\n${indent}</form>`;
+        inner = `${indent}<form class="${cls} oak-container oak-form"${acornIdAttr} aria-label="${escapeHtml(customAria || node.name)}"${actionAttr}${methodAttr}${revealAttr}>\n${childrenHtml}\n${indent}  <div class="oak-form-status" role="status" aria-live="polite" style="display:none;">${successMsg}</div>\n${indent}</form>`;
       } else {
-        const tag = (node.y || 0) <= 24 && (node.width || 0) >= 600 ? "header" : "section";
-        inner = `${indent}<${tag} class="${cls} oak-container" aria-label="${escapeHtml(node.name)}"${revealAttr}>\n${childrenHtml}\n${indent}</${tag}>`;
+        const fallbackTag = (node.y || 0) <= 24 && (node.width || 0) >= 600 ? "header" : "section";
+        const tag = SEMANTIC_CONTAINER_TAGS.has(node.semanticTag) ? node.semanticTag : fallbackTag;
+        inner = `${indent}<${tag} class="${cls} oak-container"${acornIdAttr} aria-label="${escapeHtml(customAria || node.name)}"${revealAttr}>\n${childrenHtml}\n${indent}</${tag}>`;
       }
     }
   } else if (el.type === "nav") {
     inner = renderNavNodeHtml(node, el, currentPageId, pageHrefMap, navigation, indent, ctx);
   } else if (el.type === "heading") {
-    inner = `${indent}<h1 class="${cls}"${revealAttr}>${escapeHtml(el.text || "Heading")}</h1>`;
+    const hTag = /^h[1-6]$/.test(el.headingLevel) ? el.headingLevel : "h1";
+    inner = `${indent}<${hTag} class="${cls}"${acornIdAttr}${customAriaAttr}${revealAttr}>${escapeHtml(el.text || "Heading")}</${hTag}>`;
   } else if (el.type === "text") {
     inner = `${indent}<p class="${cls}"${revealAttr}>${formatRichInlineText(el.text || "")}</p>`;
   } else if (el.type === "navlink") {
@@ -496,9 +549,11 @@ ${indent}</section>`;
   } else if (el.type === "code") {
     inner = `${indent}<pre class="${cls}"${revealAttr}><code>${escapeHtml(el.text || "")}</code></pre>`;
   } else if (el.type === "shape" || el.type === "circle") {
-    inner = `${indent}<div class="${cls} oak-shape" aria-hidden="true"${revealAttr}></div>`;
+    inner = `${indent}<div class="${cls} oak-shape"${acornIdAttr}${customAria ? customAriaAttr : ' aria-hidden="true"'}${revealAttr}></div>`;
   } else if (el.type === "line") {
-    inner = `${indent}<hr class="${cls} oak-divider"${revealAttr} />`;
+    inner = `${indent}<hr class="${cls} oak-divider"${acornIdAttr}${customAriaAttr}${revealAttr} />`;
+  } else if (el.type === "svg") {
+    inner = `${indent}<div class="${cls} oak-svg"${acornIdAttr}${customAriaAttr}${revealAttr}>${sanitizeStaticSvg(el.svgMarkup)}</div>`;
   } else if (el.type === "image") {
     const srcPath = bundler.bundleUrl(el.src || "", el.name || "image");
     const isLb = el.onClickAction === "lightbox";
@@ -540,18 +595,20 @@ ${indent}</section>`;
     const variant = el.buttonVariant || "solid";
     const action = el.onClickAction || "none";
     const actAttr = action !== "none" ? ` data-oak-btn-action="${escapeHtml(action)}"` : "";
+    const targetId = el.targetAcornId || node.targetAcornId || "";
+    const modalAttr = action === "toggle-modal" && targetId ? ` data-oak-target="${escapeHtml(targetId)}"` : "";
     const btnCls = `${cls} oak-btn oak-btn--${escapeHtml(variant)}`;
-    const iconHtml = variant === "icon" ? `<span class="oak-btn-icon">${escapeHtml(el.icon || "✦")}</span> ` : "";
+    const iconHtml = variant === "icon" ? `<span class="oak-btn-icon">${escapeHtml(el.icon || "*")}</span> ` : "";
     const dl = el.downloadUrl ? bundler.bundleUrl(el.downloadUrl, el.name || "download") : null;
     if (dl) {
-      inner = `${indent}<a class="${btnCls}" href="${escapeHtml(dl)}" download${revealAttr}>${iconHtml}${escapeHtml(el.text || "Download")}</a>`;
-    } else if (linkHref && !["toggle-theme", "dismiss-parent", "submit-form"].includes(action)) {
+      inner = `${indent}<a class="${btnCls}"${acornIdAttr} href="${escapeHtml(dl)}" download${customAriaAttr}${revealAttr}>${iconHtml}${escapeHtml(el.text || "Download")}</a>`;
+    } else if (linkHref && !["toggle-theme", "dismiss-parent", "submit-form", "toggle-modal"].includes(action)) {
       const tgtAttr = el.target === "_blank" ? ' target="_blank" rel="noopener noreferrer"' : "";
-      inner = `${indent}<a class="${btnCls}" href="${escapeHtml(linkHref)}"${tgtAttr}${actAttr}${revealAttr}>${iconHtml}${escapeHtml(el.text || "Button")}</a>`;
+      inner = `${indent}<a class="${btnCls}"${acornIdAttr} href="${escapeHtml(linkHref)}"${tgtAttr}${actAttr}${customAriaAttr}${revealAttr}>${iconHtml}${escapeHtml(el.text || "Button")}</a>`;
     } else {
       const dis = el.disabled ? " disabled" : "";
       const btnType = (variant === "submit" || action === "submit-form" || ctx.inForm) ? "submit" : "button";
-      inner = `${indent}<button class="${btnCls}" type="${btnType}"${dis}${actAttr}${revealAttr}>${iconHtml}${escapeHtml(el.text || "Button")}</button>`;
+      inner = `${indent}<button class="${btnCls}"${acornIdAttr} type="${btnType}"${dis}${actAttr}${modalAttr}${customAriaAttr}${revealAttr}>${iconHtml}${escapeHtml(el.text || "Button")}</button>`;
     }
   } else if (el.type === "table") {
     const cols = el.columns || ["Col 1", "Col 2", "Col 3"];
@@ -624,7 +681,17 @@ function buildNodeRuleCss(node, baseW, parentLayoutMode = "freeform", vpKey = "n
   const unitMode = node.unitMode || "px";
   const sizing = node.sizing || { widthMode: "fixed", heightMode: "fixed" };
 
-  if (parentLayoutMode === "masonry") {
+  if (node.positionMode === "sticky") {
+    props.push("position: sticky;");
+    props.push(`top: ${pxToRem(node.stickyTop ?? 0)};`);
+    props.push("width: 100%;");
+  } else if (node.positionMode === "fixed") {
+    props.push("position: fixed;");
+    const anc = node.fixedAnchor || "bottom-right";
+    props.push(`${anc.includes("top") ? "top" : "bottom"}: 1rem;`);
+    props.push(`${anc.includes("left") ? "left" : "right"}: 1rem;`);
+    props.push(`width: ${pxToRem(node.width || 120)};`);
+  } else if (parentLayoutMode === "masonry") {
     props.push("position: relative;");
     props.push("width: 100%;");
     props.push("break-inside: avoid;");
@@ -639,6 +706,10 @@ function buildNodeRuleCss(node, baseW, parentLayoutMode = "freeform", vpKey = "n
       props.push(`width: ${node.widthPercent || ((node.width || 120) / baseW * 100).toFixed(2)}%;`);
     } else {
       props.push(`width: min(100%, ${node.width || 120}px);`);
+    }
+    if (parentLayoutMode === "grid") {
+      if (node.gridColSpan && Number(node.gridColSpan) > 1) props.push(`grid-column: span ${Number(node.gridColSpan)};`);
+      if (node.gridRowSpan && Number(node.gridRowSpan) > 1) props.push(`grid-row: span ${Number(node.gridRowSpan)};`);
     }
   } else {
     props.push("position: absolute;");
@@ -663,12 +734,30 @@ function buildNodeRuleCss(node, baseW, parentLayoutMode = "freeform", vpKey = "n
   } else {
     props.push(`min-height: ${pxToRem(node.height || 32)};`);
   }
+  if (node.minWidth) props.push(`min-width: ${pxToRem(node.minWidth)};`);
+  if (node.maxWidth) props.push(`max-width: ${pxToRem(node.maxWidth)};`);
+  if (node.minHeight) props.push(`min-height: ${pxToRem(node.minHeight)};`);
+  if (node.maxHeight) props.push(`max-height: ${pxToRem(node.maxHeight)};`);
+  if (node.aspectRatio && node.aspectRatio !== "auto") props.push(`aspect-ratio: ${node.aspectRatio};`);
 
-  props.push(`z-index: ${node.zIndex || 1};`);
+  const baseZ = node.positionMode === "fixed" ? Math.max(90, node.zIndex || 90) : (node.positionMode === "sticky" ? Math.max(40, node.zIndex || 40) : (node.zIndex || 1));
+  props.push(`z-index: ${baseZ};`);
   if ((node.opacity ?? 1) < 1) props.push(`opacity: ${node.opacity};`);
   if (node.rotation) props.push(`transform: rotate(${node.rotation}deg);`);
   if (node.visible === false) props.push("display: none;");
   if (node.overflow && node.overflow !== "visible") props.push(`overflow: ${node.overflow};`);
+  if (node.backdropBlur && Number(node.backdropBlur) > 0) {
+    props.push(`backdrop-filter: blur(${Number(node.backdropBlur)}px); -webkit-backdrop-filter: blur(${Number(node.backdropBlur)}px);`);
+  }
+  const nodeFilters = [];
+  if (node.filterBlur && Number(node.filterBlur) > 0) nodeFilters.push(`blur(${Number(node.filterBlur)}px)`);
+  if (node.filterGrayscale && Number(node.filterGrayscale) > 0) nodeFilters.push(`grayscale(${Number(node.filterGrayscale)}%)`);
+  if (nodeFilters.length && el.type !== "image") {
+    props.push(`filter: ${nodeFilters.join(" ")};`);
+  }
+  if (node.hoverState || node.focusState) {
+    props.push(`transition: all ${node.transitionMs ?? 200}ms ${node.transitionEase || "ease"};`);
+  }
 
   if (isContainer) {
     const layout = { ...DEFAULT_CONTAINER_LAYOUT, ...(node.layout || {}) };
@@ -681,7 +770,7 @@ function buildNodeRuleCss(node, baseW, parentLayoutMode = "freeform", vpKey = "n
     } else if (layout.mode === "flex-row" || layout.mode === "flex-col") {
       props.push("display: flex;");
       props.push(`flex-direction: ${layout.mode === "flex-col" ? "column" : "row"};`);
-      if (layout.mode === "flex-row") props.push("flex-wrap: wrap;");
+      props.push(`flex-wrap: ${layout.flexWrap || (layout.mode === "flex-row" ? "wrap" : "nowrap")};`);
       props.push(`padding: ${pxToRem(layout.padding ?? 12)};`);
       props.push(`gap: ${pxToRem(layout.gap ?? 12)};`);
       props.push(`align-items: ${layout.alignItems || "stretch"};`);
@@ -695,6 +784,9 @@ function buildNodeRuleCss(node, baseW, parentLayoutMode = "freeform", vpKey = "n
       props.push(`align-items: ${layout.alignItems || "stretch"};`);
     }
     if (node.fill) props.push(`background-color: ${node.fill};`);
+    if (node.gradientEnabled && !node.backgroundImage) {
+      props.push(`background-image: linear-gradient(${node.gradientDir || "135deg"}, ${node.gradientStart || "#2563eb"}, ${node.gradientEnd || "#8b5cf6"});`);
+    }
     if (node.backgroundImage) {
       const bgUrl = bundler ? bundler.bundleUrl(node.backgroundImage, `${node.name || "container"}-bg`) : node.backgroundImage;
       props.push(`background-image: url('${bgUrl}'); background-size: ${node.backgroundSize || "cover"}; background-position: ${node.backgroundPosition || "50% 50%"}; background-repeat: no-repeat;`);
@@ -704,6 +796,9 @@ function buildNodeRuleCss(node, baseW, parentLayoutMode = "freeform", vpKey = "n
     }
     if (node.radius) props.push(`border-radius: ${pxToRem(node.radius)};`);
     if (node.boxShadow && SHADOW_CSS[node.boxShadow]) props.push(`box-shadow: ${SHADOW_CSS[node.boxShadow]};`);
+  }
+  if ([node.padTop, node.padRight, node.padBottom, node.padLeft].some(v => v !== undefined && v !== "")) {
+    props.push(`padding: ${pxToRem(node.padTop ?? 0)} ${pxToRem(node.padRight ?? 0)} ${pxToRem(node.padBottom ?? 0)} ${pxToRem(node.padLeft ?? 0)};`);
   }
 
   if (el.fontFamily) props.push(`font-family: ${el.fontFamily};`);
@@ -718,11 +813,17 @@ function buildNodeRuleCss(node, baseW, parentLayoutMode = "freeform", vpKey = "n
   }
 
   if (el.type === "shape" || el.type === "circle") {
-    props.push(`background: ${el.fill || "#e2e8f0"};`);
+    if (el.gradientEnabled) {
+      props.push(`background: linear-gradient(${el.gradientDir || "135deg"}, ${el.gradientStart || el.fill || "#2563eb"}, ${el.gradientEnd || "#8b5cf6"});`);
+    } else {
+      props.push(`background: ${el.fill || "#e2e8f0"};`);
+    }
     if (!el.borderWidth && el.stroke) props.push(`border: 1px solid ${el.stroke};`);
     props.push(`border-radius: ${el.type === "circle" ? "50%" : pxToRem(el.radius || 0)};`);
   } else if (el.type === "line") {
     props.push(`height: 2px; border: none; background: ${el.fill || "#cbd5e1"};`);
+  } else if (el.type === "svg") {
+    props.push(`color: ${el.color || "var(--oak-fg)"};`);
   } else if (["heading", "text", "navlink"].includes(el.type)) {
     const fs = el.fontSize || (el.type === "heading" ? 28 : 16);
     if (unitMode === "clamp") {
@@ -757,6 +858,24 @@ function buildNodeRuleCss(node, baseW, parentLayoutMode = "freeform", vpKey = "n
   return `${cls} { ${props.join(" ")} }`;
 }
 
+function buildPseudoStateRules(node) {
+  const cls = `.acorn-${sanitizeClassId(node.id)}`;
+  const mk = (st, pseudo) => {
+    if (!st || typeof st !== "object") return "";
+    const parts = [];
+    if (st.fill) parts.push(`background: ${st.fill} !important;`);
+    if (st.color) parts.push(`color: ${st.color} !important;`);
+    if (st.borderColor) parts.push(`border-color: ${st.borderColor} !important;`);
+    if (st.boxShadow && SHADOW_CSS[st.boxShadow]) parts.push(`box-shadow: ${SHADOW_CSS[st.boxShadow]} !important;`);
+    const tf = [];
+    if (st.scale && Number(st.scale) !== 1) tf.push(`scale(${st.scale})`);
+    if (st.translateY && Number(st.translateY) !== 0) tf.push(`translateY(${st.translateY}px)`);
+    if (tf.length) parts.push(`transform: ${tf.join(" ")} !important;`);
+    return parts.length ? `${cls}${pseudo} { ${parts.join(" ")} }` : "";
+  };
+  return [mk(node.hoverState, ":hover"), mk(node.focusState, ":focus-visible")].filter(Boolean);
+}
+
 function collectViewCss(page, vpKey, navigation, bundler = null) {
   const view = getViewAcorn(page, vpKey);
   if (!view) return [];
@@ -765,6 +884,7 @@ function collectViewCss(page, vpKey, navigation, bundler = null) {
   const walk = (list, parentW, parentLayoutMode) => {
     for (const node of list || []) {
       rules.push(buildNodeRuleCss(node, parentW, parentLayoutMode, vpKey, bundler));
+      rules.push(...buildPseudoStateRules(node));
       const leafChild = getLeafHtmlChild(node);
       const el = leafChild || node;
       if ((el.type === "nav" || node.widgetRole === "nav") && vpKey === "normal") {
@@ -909,20 +1029,37 @@ const BASE_STYLESHEET = [
   "  .oak-nav--mobile-bottom-tabs .oak-nav-toggle { display: none; }",
   "  .oak-nav--mobile-bottom-tabs .oak-nav-panel { display: flex; position: fixed; left: 0; right: 0; bottom: 0; top: auto; flex-direction: row; border-radius: 0; border-top: 1px solid var(--oak-border); background: var(--oak-bg); padding: 0.375rem; z-index: 90; }",
   "  .oak-nav--mobile-bottom-tabs .oak-nav-list { flex-direction: row; justify-content: space-around; width: 100%; }",
+  "}",
+  ".oak-svg { display: flex; align-items: center; justify-content: center; }",
+  ".oak-svg svg { width: 100%; height: 100%; display: block; }",
+  ".oak-target-backdrop { position: fixed; inset: 0; background: rgba(9,9,11,0.55); backdrop-filter: blur(3px); z-index: 230; display: none; }",
+  ".oak-target-backdrop.open { display: block; }",
+  ".oak-target-modal-open { display: flex !important; position: fixed !important; left: 50% !important; top: 50% !important; transform: translate(-50%, -50%) !important; z-index: 240 !important; max-width: 92vw !important; max-height: 88vh !important; overflow: auto !important; box-shadow: 0 24px 60px rgba(0,0,0,0.35) !important; }",
+  "@media (prefers-reduced-motion: reduce) {",
+  "  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }",
+  "  [data-oak-reveal] { opacity: 1 !important; transform: none !important; transition: none !important; }",
   "}"
 ];
 
 /**
- * Compile an oak project into static multi-page HTML, modern responsive CSS, bundled `assets/`, and `sitemap.xml`.
+ * Compile an oak project into static multi-page HTML, modern responsive CSS, bundled `assets/`, `sitemap.xml`, and `robots.txt`.
  * Returns `{ path: string, content: string | Uint8Array }[]`.
  */
 export function compileProjectToStaticFiles(project) {
   const pages = getPageAcorns(project.root);
   const navigation = ensureProjectNavigation(project);
+  const tokens = ensureProjectTokens(project);
+  const siteCode = ensureProjectCustomCode(project);
+  const googleFontsHref = buildGoogleFontsHref(collectGoogleFontFamilies(project, pages));
   const pageHrefMap = buildPageFilenameMap(pages);
   const bundler = createAssetBundler();
   const files = [];
-  const cssChunks = [...BASE_STYLESHEET];
+  const cssChunks = [
+    ...BASE_STYLESHEET,
+    `:root { --oak-primary: ${tokens.primary}; --oak-secondary: ${tokens.secondary}; --oak-surface: ${tokens.surface}; --oak-text: ${tokens.text}; --oak-accent: ${tokens.accent}; --oak-radius: ${tokens.radius}px; --oak-font-heading: '${tokens.headingFont}', sans-serif; --oak-font-body: '${tokens.bodyFont}', sans-serif; --oak-fg: ${tokens.text}; }`,
+    `body { font-family: var(--oak-font-body), -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif; color: var(--oak-text); }`,
+    `h1, h2, h3, h4, h5, h6 { font-family: var(--oak-font-heading), inherit; }`
+  ];
 
   const hasAnySticky = (navigation.menus || []).some(m => m.sticky);
   if (hasAnySticky) {
@@ -1024,14 +1161,28 @@ export function compileProjectToStaticFiles(project) {
     const seoDesc = page.seo?.description || "";
     const ogImg = page.seo?.ogImage ? bundler.bundleUrl(page.seo.ogImage, `og-${page.name}`) : "";
     const favImg = page.seo?.favicon ? bundler.bundleUrl(page.seo.favicon, `favicon-${page.name}`) : "";
+    const canonicalUrl = page.seo?.canonicalUrl || "";
+    const jsonLdType = page.seo?.jsonLdType || "none";
     const pageLang = page.seo?.lang || "en";
+    const jsonLdTag = jsonLdType && jsonLdType !== "none"
+      ? `  <script type="application/ld+json">${JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": jsonLdType,
+          name: seoTitle,
+          ...(seoDesc ? { description: seoDesc } : {}),
+          ...(canonicalUrl ? { url: canonicalUrl } : {})
+        }).replace(/</g, "\\u003c")}</script>`
+      : "";
     const metaTags = [
       seoDesc ? `  <meta name="description" content="${escapeHtml(seoDesc)}" />` : "",
       page.seo?.noindex ? `  <meta name="robots" content="noindex, nofollow" />` : "",
+      canonicalUrl ? `  <link rel="canonical" href="${escapeHtml(canonicalUrl)}" />` : "",
       `  <meta property="og:title" content="${escapeHtml(seoTitle)}" />`,
       seoDesc ? `  <meta property="og:description" content="${escapeHtml(seoDesc)}" />` : "",
       ogImg ? `  <meta property="og:image" content="${escapeHtml(ogImg)}" />` : "",
-      favImg ? `  <link rel="icon" href="${escapeHtml(favImg)}" />` : ""
+      favImg ? `  <link rel="icon" href="${escapeHtml(favImg)}" />` : "",
+      googleFontsHref ? `  <link rel="stylesheet" href="${escapeHtml(googleFontsHref)}" />` : "",
+      jsonLdTag
     ].filter(Boolean).join("\n");
 
     const lightboxMarkup = renderCtx.hasLightbox
@@ -1041,6 +1192,10 @@ export function compileProjectToStaticFiles(project) {
     const bagMarkup = renderCtx.hasCommerce
       ? `\n  <aside class="oak-bag-drawer" id="oak-bag-drawer" role="dialog" aria-label="Shopping Bag"></aside>`
       : "";
+
+    const pgCode = page.customCode || { head: "", body: "" };
+    const headCustom = [siteCode.head, pgCode.head].filter(Boolean).join("\n");
+    const bodyCustom = [siteCode.body, pgCode.body].filter(Boolean).join("\n");
 
     const runtimeScript = `\n  <script>\n` +
       `    document.querySelectorAll('.oak-nav-toggle').forEach(function (btn) {\n` +
@@ -1066,6 +1221,8 @@ export function compileProjectToStaticFiles(project) {
       `      if (e.key === 'Escape') {\n` +
       `        document.querySelectorAll('.oak-nav-dropdown details[open]').forEach(function (d) { d.removeAttribute('open'); });\n` +
       `        document.querySelectorAll('.oak-nav.is-open').forEach(function (n) { n.classList.remove('is-open'); });\n` +
+      `        document.querySelectorAll('.oak-target-modal-open').forEach(function (m) { m.classList.remove('oak-target-modal-open'); });\n` +
+      `        var tb = document.getElementById('oak-target-backdrop'); if (tb) tb.classList.remove('open');\n` +
       `        var lb = document.getElementById('oak-lightbox'); if (lb) lb.classList.remove('open');\n` +
       `      }\n` +
       `    });\n` +
@@ -1129,9 +1286,25 @@ export function compileProjectToStaticFiles(project) {
       `        else if (act === 'dismiss-parent') {\n` +
       `          var host = btn.closest('.oak-alert, .oak-container');\n` +
       `          if (host) host.style.display = 'none';\n` +
+      `        } else if (act === 'toggle-modal') {\n` +
+      `          var tid = btn.getAttribute('data-oak-target');\n` +
+      `          var tgt = tid ? document.querySelector('[data-oak-acorn-id="' + tid + '"]') : null;\n` +
+      `          var bd = document.getElementById('oak-target-backdrop');\n` +
+      `          if (tgt) {\n` +
+      `            var willOpen = !tgt.classList.contains('oak-target-modal-open');\n` +
+      `            tgt.classList.toggle('oak-target-modal-open', willOpen);\n` +
+      `            if (bd) bd.classList.toggle('open', willOpen);\n` +
+      `          }\n` +
       `        }\n` +
       `      });\n` +
       `    });\n` +
+      `    var tBackdrop = document.getElementById('oak-target-backdrop');\n` +
+      `    if (tBackdrop) {\n` +
+      `      tBackdrop.addEventListener('click', function () {\n` +
+      `        document.querySelectorAll('.oak-target-modal-open').forEach(function (m) { m.classList.remove('oak-target-modal-open'); });\n` +
+      `        tBackdrop.classList.remove('open');\n` +
+      `      });\n` +
+      `    }\n` +
       `    document.querySelectorAll('[data-oak-tabs]').forEach(function (tabs) {\n` +
       `      var btns = tabs.querySelectorAll('.oak-tab-btn');\n` +
       `      var panels = tabs.querySelectorAll('.oak-tab-panel');\n` +
@@ -1178,12 +1351,13 @@ export function compileProjectToStaticFiles(project) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(seoTitle)}</title>
 ${metaTags}
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css" />${headCustom ? `\n${headCustom}` : ""}
 </head>
 <body>
 ${navHtml}  <main class="oak-page page-${sanitizeClassId(page.id)}">
 ${bodyNodes}
-  </main>${lightboxMarkup}${bagMarkup}${runtimeScript}
+  </main>
+  <div class="oak-target-backdrop" id="oak-target-backdrop"></div>${lightboxMarkup}${bagMarkup}${runtimeScript}${bodyCustom ? `\n${bodyCustom}` : ""}
 </body>
 </html>
 `;
@@ -1199,6 +1373,10 @@ ${bodyNodes}
   files.push({
     path: "sitemap.xml",
     content: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemapUrls}\n</urlset>\n`
+  });
+  files.push({
+    path: "robots.txt",
+    content: `User-agent: *\nAllow: /\nSitemap: /sitemap.xml\n`
   });
 
   files.push(...bundler.assetFiles);

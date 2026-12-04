@@ -42,6 +42,7 @@
       <button id="btn-snap" class="btn active">Snap</button>
       <button id="btn-ruler" class="btn">Ruler</button>
       <button id="btn-responsive-map" class="btn" style="border-color:#8b5cf6;color:#c4b5fd;">Responsive Map</button>
+      <button id="btn-shortcuts" class="btn" title="Keyboard Shortcuts (?)">?</button>
       <button id="btn-open-export" class="btn primary">Export HTML</button>
     </div>
   </header>
@@ -53,11 +54,15 @@
     <!-- 1. Left Tool Dock (all v1.0 HTML elements) -->
     <nav class="tool-dock" id="tool-dock">
       <button class="tool-btn active" id="tool-select" title="Move / Select (V) — Shift+Click for multi-select">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M5 3l14 9-6.5 1.8L9 20z"/>
         </svg>
       </button>
-      <button class="tool-btn" id="tool-pan" title="Hand / Move Canvas (H)">&#9995;</button>
+      <button class="tool-btn" id="tool-pan" title="Hand / Move Canvas (H)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8l-1.5-1.5a2 2 0 0 0-2.8 2.8l5 5A4 4 0 0 0 9.5 21H15a5 5 0 0 0 5-5v-5a2 2 0 0 0-4 0"/>
+        </svg>
+      </button>
       <div class="tool-sep"></div>
 
       <!-- Navigation Flyout (ordered above Text & Typography) -->
@@ -102,9 +107,30 @@
         </div>
       </div>
 
+      <!-- Pre-Built Section Snippets Flyout -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-sections" title="Pre-Built Page Sections (Hero, Features, FAQ, Footer)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="6" rx="1.5"/><rect x="3" y="12" width="8" height="9" rx="1.5"/><rect x="13" y="12" width="8" height="9" rx="1.5"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
+        <div class="flyout" id="fly-sections">
+          <button data-insert-section="hero">Hero Banner Section</button>
+          <button data-insert-section="features">3-Column Feature Grid</button>
+          <button data-insert-section="faq">FAQ Accordion Section</button>
+          <button data-insert-section="footer">Site Footer Section</button>
+        </div>
+      </div>
+
       <!-- Typography Flyout -->
       <div class="tool-wrap">
-        <button class="tool-btn" data-flyout="fly-text" title="Text &amp; Typography (Heading, Paragraph, Link, List, Quote, Code)">T<span class="tool-corner"></span></button>
+        <button class="tool-btn" data-flyout="fly-text" title="Text &amp; Typography (Heading, Paragraph, Link, List, Quote, Code)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
         <div class="flyout" id="fly-text">
           <button data-add-el="heading">Heading &lt;h1&gt; <span>H</span></button>
           <button data-add-el="text">Paragraph &lt;p&gt; <span>T</span></button>
@@ -117,18 +143,24 @@
 
       <!-- Boxes & Shapes Flyout -->
       <div class="tool-wrap">
-        <button class="tool-btn" data-flyout="fly-shapes" title="Boxes &amp; Shapes (Div, Circle, Divider)">&#9634;<span class="tool-corner"></span></button>
+        <button class="tool-btn" data-flyout="fly-shapes" title="Boxes, Shapes &amp; SVG Icons (Div, Circle, Divider, Icon SVG)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="16" rx="2"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
         <div class="flyout" id="fly-shapes">
           <button data-add-el="shape">Div / Box &lt;div&gt; <span>R</span></button>
           <button data-add-el="circle">Circle <span>O</span></button>
           <button data-add-el="line">Divider &lt;hr&gt; <span>L</span></button>
+          <button data-add-el="svg">Icon SVG &lt;svg&gt; <span>S</span></button>
         </div>
       </div>
 
       <!-- Media & Embeds Flyout -->
       <div class="tool-wrap">
         <button class="tool-btn" data-flyout="fly-photos" title="Media (Image, Video, Audio, Iframe)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="4" width="18" height="16" rx="2"/>
             <circle cx="8.5" cy="9.5" r="1.5"/>
             <path d="M21 15l-5-5L5 20"/>
@@ -146,7 +178,12 @@
 
       <!-- Forms & Inputs Flyout -->
       <div class="tool-wrap">
-        <button class="tool-btn" data-flyout="fly-forms" title="Forms &amp; Inputs" style="font-size:11px;font-weight:600;">[ ]<span class="tool-corner"></span></button>
+        <button class="tool-btn" data-flyout="fly-forms" title="Forms &amp; Inputs">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="7" width="18" height="10" rx="2"/><line x1="7" y1="10" x2="7" y2="14"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
         <div class="flyout" id="fly-forms">
           <button data-add-el="textbox">Text Input &lt;input&gt;</button>
           <button data-add-el="email">Email Input</button>
@@ -163,7 +200,12 @@
 
       <!-- Buttons Flyout (Variants & Theme Toggle) -->
       <div class="tool-wrap">
-        <button class="tool-btn" data-flyout="fly-buttons" title="Buttons &amp; Theme Toggle" style="font-size:10px;font-weight:700;">Btn<span class="tool-corner"></span></button>
+        <button class="tool-btn" data-flyout="fly-buttons" title="Buttons &amp; Theme Toggle">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="7" width="18" height="10" rx="4"/><line x1="8" y1="12" x2="16" y2="12"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
         <div class="flyout" id="fly-buttons">
           <button data-add-el="button" data-btn-variant="solid">Primary Button (Solid)</button>
           <button data-add-el="button" data-btn-variant="outline">Outline Button</button>
@@ -178,7 +220,12 @@
 
       <!-- Table Grid Picker & Theme Flyout -->
       <div class="tool-wrap">
-        <button class="tool-btn" data-flyout="fly-table" title="Table Grid Picker &amp; Themes" style="font-size:12px;">&#9638;<span class="tool-corner"></span></button>
+        <button class="tool-btn" data-flyout="fly-table" title="Table Grid Picker &amp; Themes">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="4" x2="9" y2="20"/><line x1="15" y1="4" x2="15" y2="20"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
         <div class="flyout table-flyout" id="fly-table">
           <div class="tbl-picker-head">
             <span id="tbl-grid-label">2 &times; 3 Table</span>
@@ -310,6 +357,7 @@
           <button class="btn" id="btn-close-export">Close</button>
         </div>
       </div>
+      <div id="export-audit-box" style="margin-bottom:8px;"></div>
       <pre id="html-code"></pre>
     </div>
   </div>
@@ -343,6 +391,30 @@
 
   <!-- Local-First Offline Image Studio Modal (rendered dynamically) -->
   <div class="modal-backdrop" id="image-editor-modal"></div>
+
+  <!-- Keyboard Shortcuts Cheat Sheet Modal -->
+  <div class="modal-backdrop" id="shortcuts-modal">
+    <div class="modal" style="width:460px;">
+      <div class="panel-header">
+        <h3>Keyboard Shortcuts</h3>
+        <button class="btn" id="btn-close-shortcuts">Close</button>
+      </div>
+      <div class="shortcuts-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11.5px;">
+        <div><strong>V</strong> &mdash; Select / Move Tool</div>
+        <div><strong>H</strong> &mdash; Hand Pan Canvas</div>
+        <div><strong>Arrows</strong> &mdash; Nudge Acorn 1px</div>
+        <div><strong>Shift + Arrows</strong> &mdash; Nudge Acorn 16px</div>
+        <div><strong>Alt + Drag</strong> &mdash; Bypass 16px Grid Snap</div>
+        <div><strong>Shift + Click</strong> &mdash; Multi-Select Acorns</div>
+        <div><strong>Cmd/Ctrl + D</strong> &mdash; Duplicate Selected</div>
+        <div><strong>Cmd/Ctrl + Z</strong> &mdash; Undo / (+Shift) Redo</div>
+        <div><strong>Cmd/Ctrl + V</strong> &mdash; Paste Image</div>
+        <div><strong>Delete / Backspace</strong> &mdash; Delete Selected</div>
+        <div><strong>Double-Click</strong> &mdash; Inline Text / Rename</div>
+        <div><strong>?</strong> &mdash; Open This Reference</div>
+      </div>
+    </div>
+  </div>
 
   <script type="module" src="./main.js"></script>
 </body>

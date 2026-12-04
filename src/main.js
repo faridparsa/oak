@@ -17,9 +17,11 @@ import { renderNavigationPanel } from "./ui/navigationPanel.js";
 import {
   closeExportModal,
   closeResponsiveMapModal,
+  closeShortcutsModal,
   closeSyncConfirmModal,
   openExportModal,
   openResponsiveMapModal,
+  openShortcutsModal,
   openSyncConfirmModal
 } from "./ui/modals.js";
 
@@ -319,6 +321,9 @@ function wireControls() {
   document.getElementById("btn-open-export").onclick = () => openExportModal(studio);
   document.getElementById("btn-close-export").onclick = closeExportModal;
   document.getElementById("export-modal").onclick = (e) => { if (e.target.id === "export-modal") closeExportModal(); };
+  document.getElementById("btn-shortcuts").onclick = openShortcutsModal;
+  document.getElementById("btn-close-shortcuts").onclick = closeShortcutsModal;
+  document.getElementById("shortcuts-modal").onclick = (e) => { if (e.target.id === "shortcuts-modal") closeShortcutsModal(); };
 
   // .oak JSON Import / Export
   document.getElementById("btn-export-oak").onclick = () => {
@@ -370,6 +375,18 @@ function wireControls() {
         ? getButtonVariantOverrides(btn.dataset.btnVariant, studio.state.fgColor)
         : null;
       startAddElementOrAcorn(btn.dataset.addEl, overrides);
+    };
+  });
+
+  document.querySelectorAll("[data-insert-section]").forEach(btn => {
+    btn.onclick = () => {
+      closeFlyouts();
+      if (studio.state.focusStack.length === 0) {
+        alert("Open a Page Acorn first to insert a section.");
+        return;
+      }
+      studio.insertSectionSnippet(btn.dataset.insertSection);
+      renderAll();
     };
   });
 
@@ -550,12 +567,14 @@ function wireControls() {
 
     if (e.key === "Escape") {
       closeSyncConfirmModal();
+      closeShortcutsModal();
       if (studio.state.activeTool === "add-acorn") {
         studio.state.pendingElementType = null;
         setTool("select");
       }
       return;
     }
+    if (e.key === "?") { openShortcutsModal(); return; }
     if (e.key.toLowerCase() === "v" && !e.metaKey && !e.ctrlKey) { setTool("select"); return; }
     if (e.key.toLowerCase() === "h" && !e.metaKey && !e.ctrlKey) { setTool("pan"); return; }
     if ((e.key === "Delete" || e.key === "Backspace") && studio.state.selectedIds.length > 0) {

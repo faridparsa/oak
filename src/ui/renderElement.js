@@ -54,6 +54,23 @@ function applySharedBoxAndTypography(targetEl, node) {
   if (node.overflow) {
     targetEl.style.overflow = node.overflow;
   }
+  if (node.backdropBlur && Number(node.backdropBlur) > 0) {
+    const bf = `blur(${Number(node.backdropBlur)}px)`;
+    targetEl.style.backdropFilter = bf;
+    targetEl.style.webkitBackdropFilter = bf;
+  } else {
+    targetEl.style.backdropFilter = "";
+    targetEl.style.webkitBackdropFilter = "";
+  }
+  const fParts = [];
+  if (node.filterBlur && Number(node.filterBlur) > 0) fParts.push(`blur(${Number(node.filterBlur)}px)`);
+  if (node.filterGrayscale && Number(node.filterGrayscale) > 0) fParts.push(`grayscale(${Number(node.filterGrayscale)}%)`);
+  if (fParts.length > 0 && node.type !== "image") {
+    targetEl.style.filter = fParts.join(" ");
+  }
+  if (node.aspectRatio && node.aspectRatio !== "auto") {
+    targetEl.style.aspectRatio = node.aspectRatio;
+  }
 }
 
 function renderNavVisual(targetEl, node, ctx = {}) {
@@ -130,12 +147,29 @@ export function applyHtmlNodeVisual(targetEl, node, ctx = {}) {
   }
 
   if (node.type === "shape" || node.type === "circle") {
-    targetEl.style.background = node.fill || "#e2e8f0";
+    if (node.gradientEnabled) {
+      targetEl.style.background = `linear-gradient(${node.gradientDir || "135deg"}, ${node.gradientStart || "#2563eb"}, ${node.gradientEnd || "#8b5cf6"})`;
+    } else {
+      targetEl.style.background = node.fill || "#e2e8f0";
+    }
     targetEl.style.border = `1px solid ${node.borderColor || node.stroke || "#94a3b8"}`;
     targetEl.style.borderRadius = node.type === "circle" ? "50%" : ((node.radius || 0) + "px");
   } else if (node.type === "line") {
     targetEl.style.height = "2px";
     targetEl.style.background = node.fill || "#cbd5e1";
+  } else if (node.type === "svg") {
+    targetEl.style.display = "flex";
+    targetEl.style.alignItems = "center";
+    targetEl.style.justifyContent = "center";
+    targetEl.style.color = node.color || "#2563eb";
+    const markup = String(node.svgMarkup || "").replace(/<script[\s\S]*?<\/script>/gi, "").replace(/\bon\w+\s*=/gi, "data-removed=");
+    targetEl.innerHTML = markup;
+    const svgEl = targetEl.querySelector?.("svg");
+    if (svgEl) {
+      svgEl.style.width = "100%";
+      svgEl.style.height = "100%";
+      svgEl.style.display = "block";
+    }
   } else if (node.type === "heading") {
     targetEl.textContent = node.text || "Heading";
     targetEl.style.fontSize = (node.fontSize || 28) + "px";

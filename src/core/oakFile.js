@@ -2,7 +2,9 @@ import { DEFAULT_RULER_ENABLED, DEFAULT_VIEWPORT, OAK_SCHEMA_VERSION, VP_ORDER }
 import {
   enforceLeafSizesInTree,
   ensurePageMetadata,
+  ensureProjectCustomCode,
   ensureProjectNavigation,
+  ensureProjectTokens,
   ensureRootGuides,
   getPageAcorns,
   linkAcornTree,
@@ -59,6 +61,8 @@ export function normalizeOakProject(project) {
   ensureRootGuides(clean.root);
   enforceLeafSizesInTree(clean.root);
   ensureProjectNavigation(clean);
+  ensureProjectTokens(clean);
+  ensureProjectCustomCode(clean);
   return clean;
 }
 

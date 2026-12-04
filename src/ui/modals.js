@@ -1,6 +1,73 @@
 import { escapeHtml } from "./renderElement.js";
+import { getFlatContentNodes, getPageAcorns, getViewAcorn } from "../core/schema.js";
 import { compileProjectToStaticFiles } from "../compiler/staticExporter.js";
 import { buildZipBlob } from "../compiler/zipWriter.js";
+
+function hexLum(hex) {
+  const s = String(hex || "").trim();
+  const full = /^#([0-9a-f]{3})$/i.test(s)
+    ? `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`
+    : (/^#[0-9a-f]{6}$/i.test(s) ? s : null);
+  if (!full) return null;
+  const rgb = [1, 3, 5].map(i => parseInt(full.slice(i, i + 2), 16) / 255).map(c =>
+    c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  );
+  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+}
+
+function contrastRatio(hexA, hexB) {
+  const l1 = hexLum(hexA);
+  const l2 = hexLum(hexB);
+  if (l1 === null || l2 === null) return null;
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+/**
+ * Run pre-export checks across all PAGEs for accessibility, SEO headings,
+ * contrast ratios, and broken internal links.
+ * Returns `{ warnings: Array<{ level: "warn" | "info", page: string, message: string }> }`.
+ */
+export function runSiteAudit(project) {
+  const pages = getPageAcorns(project?.root);
+  const pageIds = new Set(pages.map(p => p.id));
+  const warnings = [];
+
+  for (const page of pages) {
+    const view = getViewAcorn(page, "normal");
+    const nodes = getFlatContentNodes(view?.children || []);
+    const pageBg = page.background?.color || "#ffffff";
+    let h1Count = 0;
+
+    for (const node of nodes) {
+      if (node.visible === false) continue;
+      if (node.type === "heading" && (node.headingLevel || "h1") === "h1") {
+        h1Count += 1;
+      }
+      if (node.type === "image" && (!node.alt || !String(node.alt).trim())) {
+        warnings.push({ level: "warn", page: page.name, message: `Image "${node.name || "Untitled"}" is missing alt text.` });
+      }
+      if (node.linkTo && !pageIds.has(node.linkTo)) {
+        warnings.push({ level: "warn", page: page.name, message: `"${node.name || "Link"}" points to a deleted or missing Page ID.` });
+      }
+      if (["heading", "text", "button"].includes(node.type)) {
+        const bg = node.type === "button" ? (node.fill || "#2563eb") : (node.fill || pageBg);
+        const fg = node.color || (node.type === "button" ? "#ffffff" : "#18181b");
+        const ratio = contrastRatio(fg, bg);
+        if (ratio !== null && ratio < 3.0) {
+          warnings.push({ level: "warn", page: page.name, message: `Low color contrast (${ratio.toFixed(2)}:1) on "${node.name || node.type}".` });
+        }
+      }
+    }
+
+    if (h1Count === 0) {
+      warnings.push({ level: "info", page: page.name, message: `Page "${page.name}" has no <h1> heading for SEO structure.` });
+    } else if (h1Count > 1) {
+      warnings.push({ level: "warn", page: page.name, message: `Page "${page.name}" has ${h1Count} <h1> headings (prefer 1 primary <h1>).` });
+    }
+  }
+
+  return { warnings };
+}
 
 export function openResponsiveMapModal(studio) {
   const { scope, items, reflowRows } = studio.buildResponsiveSiteAnalysis();
@@ -33,6 +100,13 @@ export function closeResponsiveMapModal() {
 }
 
 export function openExportModal(studio) {
+  const auditBox = document.getElementById("export-audit-box");
+  if (auditBox) {
+    const { warnings } = runSiteAudit(studio.state.project);
+    auditBox.innerHTML = warnings.length === 0
+      ? `<div style="background:rgba(16,185,129,0.12);border:1px solid #10b981;color:#a7f3d0;padding:6px 10px;border-radius:6px;font-size:11.5px;">Site Audit Passed &mdash; 0 issues found across all pages.</div>`
+      : `<div style="background:rgba(245,158,11,0.12);border:1px solid #f59e0b;color:#fde68a;padding:6px 10px;border-radius:6px;font-size:11px;max-height:96px;overflow:auto;"><strong>Pre-Export Audit (${warnings.length}):</strong><ul style="margin:4px 0 0;padding-left:18px;">${warnings.map(w => `<li>[${escapeHtml(w.page)}] ${escapeHtml(w.message)}</li>`).join("")}</ul></div>`;
+  }
   const files = compileProjectToStaticFiles(studio.state.project);
   const previewText = files
     .map(f => typeof f.content === "string"
@@ -58,6 +132,14 @@ export function openExportModal(studio) {
 
 export function closeExportModal() {
   document.getElementById("export-modal")?.classList.remove("open");
+}
+
+export function openShortcutsModal() {
+  document.getElementById("shortcuts-modal")?.classList.add("open");
+}
+
+export function closeShortcutsModal() {
+  document.getElementById("shortcuts-modal")?.classList.remove("open");
 }
 
 export function openSyncConfirmModal(studio, sourceViewKey, onConfirm) {

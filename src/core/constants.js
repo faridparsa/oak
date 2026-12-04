@@ -21,7 +21,7 @@ export const VIEWPORTS = {
 
 export const ELEMENT_TYPES = new Set([
   "heading", "text", "navlink", "list", "quote", "code",
-  "shape", "circle", "line",
+  "shape", "circle", "line", "svg",
   "image", "video", "audio", "iframe",
   "textbox", "email", "password", "number", "textarea", "checkbox", "radio", "select", "date", "range",
   "button", "table", "nav",
@@ -35,7 +35,69 @@ export const DEFAULT_CONTAINER_LAYOUT = {
   gap: 12,
   alignItems: "stretch",
   justifyContent: "flex-start",
-  gridCols: 2
+  gridCols: 2,
+  flexWrap: "wrap"
+};
+
+export const DEFAULT_PROJECT_TOKENS = {
+  primary: "#2563eb",
+  secondary: "#64748b",
+  surface: "#f8fafc",
+  text: "#18181b",
+  accent: "#8b5cf6",
+  radius: 8,
+  headingFont: "Inter",
+  bodyFont: "Inter"
+};
+
+export const CURATED_GOOGLE_FONTS = [
+  "Inter",
+  "Space Grotesk",
+  "DM Sans",
+  "Playfair Display",
+  "Lora",
+  "JetBrains Mono"
+];
+
+export const POSITION_MODES = ["flow", "sticky", "fixed"];
+export const ASPECT_RATIOS = ["auto", "1/1", "4/3", "16/9", "4/5"];
+export const SEMANTIC_TAGS = ["div", "header", "nav", "main", "section", "article", "aside", "footer"];
+export const HEADING_LEVELS = ["h1", "h2", "h3", "h4", "h5", "h6"];
+export const JSON_LD_PRESETS = ["", "WebSite", "Organization", "LocalBusiness", "Article", "Product"];
+
+export const SVG_ICON_PRESETS = {
+  sparkle: {
+    label: "Star / Sparkle",
+    markup: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8 5.8 21.3l2.4-7.4L2 9.4h7.6z"/></svg>`
+  },
+  arrowRight: {
+    label: "Arrow Right",
+    markup: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`
+  },
+  checkCircle: {
+    label: "Check Circle",
+    markup: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="8.5 12.5 11 15 16 9.5"/></svg>`
+  },
+  bolt: {
+    label: "Lightning Bolt",
+    markup: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`
+  },
+  shield: {
+    label: "Shield",
+    markup: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/></svg>`
+  },
+  heart: {
+    label: "Heart",
+    markup: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>`
+  },
+  mail: {
+    label: "Mail",
+    markup: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3 7 12 13 21 7"/></svg>`
+  },
+  globe: {
+    label: "Globe",
+    markup: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>`
+  }
 };
 
 export const DEFAULT_CHILD_SIZING = {
@@ -113,7 +175,7 @@ export const REPETITIVE_WIDGET_ADD_LABELS = {
   testimonials: "+ Add Testimonial"
 };
 
-export const BUTTON_ON_CLICK_ACTIONS = ["none", "navigate", "toggle-theme", "submit-form", "dismiss-parent"];
+export const BUTTON_ON_CLICK_ACTIONS = ["none", "navigate", "toggle-theme", "submit-form", "dismiss-parent", "toggle-modal"];
 
 export const BUTTON_VARIANTS = ["solid", "outline", "ghost", "pill", "icon", "submit"];
 
@@ -166,6 +228,7 @@ export function getDefaultElementTemplate(type, fgColor = "#2563eb") {
     shape:    { name: "Div Box",    width: 176, height: 64,  fill: fgColor, stroke: "#94a3b8", radius: 8 },
     circle:   { name: "Circle",     width: 96,  height: 96,  fill: fgColor, stroke: "#3b82f6" },
     line:     { name: "Divider",    width: 320, height: 4,   fill: "#cbd5e1" },
+    svg:      { name: "Icon SVG",   width: 48,  height: 48,  svgPreset: "sparkle", svgMarkup: SVG_ICON_PRESETS.sparkle.markup, color: fgColor },
     image:       { name: "Image",         width: 240, height: 160, src: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop", alt: "Artwork image", objectFit: "cover", objectPosition: "50% 50%", onClickAction: "none", caption: "", radius: 12, brightness: 100, contrast: 100, saturate: 100, shadow: true },
     video:    { name: "Video",      width: 320, height: 180, src: "", radius: 8 },
     audio:    { name: "Audio",      width: 272, height: 48,  src: "", radius: 8 },

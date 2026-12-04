@@ -1,6 +1,7 @@
 import { compileProjectToStaticFiles, getPageFilename } from "../compiler/staticExporter.js";
 import { COMPOSITE_EDITABLE_TYPES } from "../core/constants.js";
 import { getLeafHtmlChild, isLeafAcorn } from "../core/schema.js";
+import { ICONS } from "./icons.js";
 
 let activeMenuEl = null;
 
@@ -51,7 +52,8 @@ function makeMenuBuilder() {
     btn.type = "button";
     btn.className = "oak-ctx-item" + (opts.danger ? " danger" : "");
     btn.disabled = Boolean(opts.disabled);
-    btn.innerHTML = `<span>${label}</span>${opts.shortcut ? `<span class="oak-ctx-key">${opts.shortcut}</span>` : ""}`;
+    const iconHtml = opts.icon ? `<span class="oak-ctx-icon" style="display:inline-flex;align-items:center;opacity:0.8;">${opts.icon}</span>` : "";
+    btn.innerHTML = `<span style="display:inline-flex;align-items:center;gap:6px;">${iconHtml}<span>${label}</span></span>${opts.shortcut ? `<span class="oak-ctx-key">${opts.shortcut}</span>` : ""}`;
     btn.onclick = (e) => {
       e.stopPropagation();
       closeAcornContextMenu();
@@ -90,7 +92,7 @@ export function showAcornContextMenu(studio, layer, clientX, clientY, onRender, 
   const { menu, addItem, addSep } = makeMenuBuilder();
 
   if (hooks.onEditText) {
-    addItem("Edit Text", () => hooks.onEditText(layer));
+    addItem("Edit Text", () => hooks.onEditText(layer), { icon: ICONS.edit });
   }
   addItem("Rename", () => {
     if (hooks.onRename) {
@@ -102,24 +104,24 @@ export function showAcornContextMenu(studio, layer, clientX, clientY, onRender, 
         onRender();
       }
     }
-  });
+  }, { icon: ICONS.edit });
 
   if (isContainer && hooks.onFocus) {
-    addItem("Focus Inside", () => hooks.onFocus(layer));
+    addItem("Focus Inside", () => hooks.onFocus(layer), { icon: ICONS.focusOpen });
   }
   if (canConvertComposite) {
     addItem("Convert to Editable Container", () => {
       studio.convertAcornToEditableContainer(layer.id);
       onRender();
-    });
+    }, { icon: ICONS.container });
   }
 
   addSep();
-  addItem("Duplicate", () => { studio.duplicateSelected(); onRender(); }, { shortcut: "Cmd+D" });
+  addItem("Duplicate", () => { studio.duplicateSelected(); onRender(); }, { shortcut: "Cmd+D", icon: ICONS.duplicate });
   if (canGroup) {
-    addItem("Group Selection", () => { studio.groupSelected(); onRender(); });
+    addItem("Group Selection", () => { studio.groupSelected(); onRender(); }, { icon: ICONS.container });
   } else if (isContainer) {
-    addItem("Ungroup", () => { studio.ungroupSelected(); onRender(); });
+    addItem("Ungroup", () => { studio.ungroupSelected(); onRender(); }, { icon: ICONS.container });
   }
 
   addSep();

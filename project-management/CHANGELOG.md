@@ -6,6 +6,16 @@ Meaningful changes only. Keep entries chronological; do not rewrite old history.
 
 ## 2026-12-04
 
+### Added & Fixed (FEATURE-011)
+- Fixed `syncComponentInstances()` via `mergeSyncedNode()` (`src/core/state.js`) to share content, role, and non-layout styling while preserving each synced Acorn instance's own `id`, `parentId`, `viewSyncId`, `x`, `y`, `width`, `height`, `zIndex`, `rotation`, `sizing`, `widthPercent`, and `unitMode`, recursively matching existing children by `widgetPart`, `viewSyncId`, or index.
+- Unified studio iconography under `src/ui/icons.js` (`ICONS`, 1.8px monochrome stroke SVGs), replacing mismatched emojis and mixed Unicode symbols across `src/index.html` `#tool-dock`, `src/ui/leftPanel.js`, `src/ui/inspector.js`, `src/ui/contextBar.js`, and `src/ui/contextMenu.js`. Added `icons.js` module to `src/ui/`.
+- Added visual states (`Normal` / `:hover` / `:focus-visible` overrides + `transitionMs` / `transitionEase`), `backdropBlur`, `filterBlur`, `filterGrayscale`, Container/shape linear gradients (`gradientEnabled`, `gradientStart`, `gradientEnd`, `gradientDir`), and per-side padding (`padTop/Right/Bottom/Left`) across Inspector, Canvas, Preview (`#pv-state-css`), and Static Export (`styles.css`).
+- Added positioning (`positionMode`: `flow` / `sticky` / `fixed` + `stickyTop` / `fixedAnchor`), flex `flexWrap`, `minWidth`/`maxWidth`/`minHeight`/`maxHeight`, `aspectRatio`, and grid `gridColSpan`/`gridRowSpan`.
+- Added `project.tokens` (`ensureProjectTokens`, `:root` CSS vars, Color Palette swatches & Inspector controls), curated Google Fonts auto `<link>` loading (`CURATED_GOOGLE_FONTS`), and semantic HTML controls (`headingLevel` `h1`–`h6`, `semanticTag`, `ariaLabel`).
+- Added `toggle-modal` + `targetAcornId` container modal/drawer runtime trigger (`oak-target-modal-open` + backdrop & `Escape` close), inline `svg` primitive (`SVG_ICON_PRESETS` + XSS-sanitized markup editor), Section Snippets flyout (`#fly-sections`: Hero, Features, FAQ, Footer via `insertSectionSnippet()`), and `@media (prefers-reduced-motion: reduce)`.
+- Added SEO `canonicalUrl`, Schema.org JSON-LD (`WebSite`, `Article`, `Product`, `Organization`, `FAQPage`), site/page custom `<head>`/`<body>` injection (`ensureProjectCustomCode`), `robots.txt` export beside `sitemap.xml`, Pre-Export Site Audit (`runSiteAudit()` in Export modal), and Keyboard Shortcuts modal (`#shortcuts-modal`, `#btn-shortcuts`, `?`).
+- Added `tests/feature-011-sync-icons-pro-features.test.js` (`55/55` total tests passing; updated `tests/feature-003-004-sync-export.test.js` expected export manifest to include `robots.txt`).
+
 ### Added (FEATURE-010)
 - Updated `renderContainerInnerChildren()` (`src/ui/canvasStage.js`, `src/styles/studio.css`) to render nested `type === "group"` sub-groups recursively with their styling and inner leaf ACORNs, and added live active-item canvas previews (`_previewIdx || 0`) for `carousel` (active slide + arrows + dots) and `tabs` (interactive tab-bar header + active tab panel).
 - Updated `renderInspector()` (`src/ui/inspector.js`) so focusing inside any non-leaf Container with no child selected displays the focused Container's full properties (`Container: <name> Focused`).

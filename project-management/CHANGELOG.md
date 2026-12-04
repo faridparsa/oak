@@ -6,6 +6,12 @@ Meaningful changes only. Keep entries chronological; do not rewrite old history.
 
 ## 2026-12-04
 
+### Fixed (Oak Compiler Bounding-Box Parity)
+- Ordered freeform DOM nodes visually (`y`, then `x`, with top sticky navs first) in `src/compiler/htmlEmitter.js` and replaced `overflow-x: hidden` with `overflow-x: clip` in `src/compiler/cssEmitter.js` so `position: sticky` headers stay anchored cleanly at `y = 0`.
+- Expanded `@layer reset` in `src/compiler/cssEmitter.js` to reset margins across `body, h1, h2, h3, h4, h5, h6, p, pre, figure, blockquote, ul, ol, dl, dd`.
+- Clamped freeform boxes and `image` leaves to exact `block-size` in `src/compiler/irBuilder.js`, clipped media containers (`.oak-carousel`, `.oak-beforeafter`, `.oak-product`), fixed `.oak-table` `table-layout: fixed`, and moved `.oak-*` structural defaults into `@layer base` before `.acorn-*` geometry rules so deduplicated classes in `@layer components` never override `display: none`.
+- Preserved fallback `normal` grid/coordinate proportions when secondary `VIEW`s are unsynced (`emptyViews`), raising freeform root `<= 1px` parity from 18% (9/50) to 98% (49/50) and cutting mean delta from 163.12px to 23.79px (`60/60` unit tests passing).
+
 ### Added & Refactored (FEATURE-012 — Unified 3-Stage Oak Compiler)
 - Added `src/compiler/reconciler.js` (`reconcileProject`): Stage 1 reconciler merging all 4 `VIEW` trees (`mobile`, `normal`, `wide`, `xwide`) per `PAGE` by `viewSyncId` (with structural path fallback), unwrapping 1:1 Leaf ACORNs into flat `leaf` nodes, and tracking `presentIn` and `emptyViews`.
 - Added `src/compiler/irBuilder.js` (`buildOakIR`): Stage 2 optimizer producing typed `OakIR` (`irVersion: 1`), extracting `:root` tokens + repeated palette/radii/shadows/fonts (`--oak-*`), deduplicating shared appearance styles into `oak-<role>-<n>` semantic classes (`styles.classes` / `classRefs`), and keeping logical spatial geometry (`inline-size`, `block-size`, `inset-inline-start`, `inset-block-start`) + sparse breakpoint diffs in `instanceOverrides`.

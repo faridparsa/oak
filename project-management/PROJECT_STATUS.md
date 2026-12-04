@@ -6,8 +6,8 @@
 - **Current phase:** v1.0 Complete — Ready for interactive browser use or v1.5 planning
 - **Current focus:** FEATURE-012 (Unified 3-Stage Oak Compiler, Typed `OakIR` v1, Layered `@layer` CSS, Baseline 2024-2026 HTML & `oak.js`, Unified Preview/Export) verified
 - **Last updated:** 2026-12-04
-- **Last commit:** `1d52b68` (FEATURE-012 commit pending)
-- **Last test run:** `export PATH="/opt/homebrew/bin:$PATH" && find src -name '*.js' -exec node --check {} + && node --test tests/feature-*.test.js` — PASS (59/59 tests passed, 0 failed; all `src/**/*.js` syntax checks OK) on 2026-12-04
+- **Last commit:** `cc6107f` (compiler parity fixes commit pending)
+- **Last test run:** `export PATH="/opt/homebrew/bin:$PATH" && find src -name '*.js' -exec node --check {} + && node --test tests/feature-*.test.js` — PASS (60/60 tests passed, 0 failed; all `src/**/*.js` syntax checks OK) on 2026-12-04
 
 ## Progress
 - [x] Initial folder and README structure created

@@ -203,4 +203,40 @@ test("Sample project aetheris-abyssal compiles cleanly across previewBuilder and
   assert.ok(staticFiles.some(f => f.path === "styles.css"));
   assert.ok(staticFiles.some(f => f.path === "oak.js"));
   assert.ok(staticFiles.some(f => f.path === "sitemap.xml"));
+
+  // Parity fixes verified on sample compilation:
+  // 1. Sticky nav appears BEFORE later visual blocks in DOM despite high zIndex, and overflow-x uses `clip`
+  const obsHtml = pages[0].html;
+  assert.ok(obsHtml.indexOf("ac_hn_nav") < obsHtml.indexOf("grp_hn_hero"));
+  assert.ok(css.includes("overflow-x: clip;"));
+  assert.equal(css.includes("overflow-x: hidden;"), false);
+
+  // 2. Complete margin reset
+  assert.ok(css.includes("body, h1, h2, h3, h4, h5, h6, p, pre, figure, blockquote, ul, ol, dl, dd { margin: 0; }"));
+
+  // 3. Freeform clamping + clipped media widgets + structural rules in @layer base before @layer components
+  assert.ok(css.includes(".oak-carousel { position: relative; overflow: clip; }"));
+  assert.ok(css.includes(".oak-beforeafter { position: relative; overflow: clip;"));
+  assert.ok(css.includes(".oak-product { border: 1px solid var(--oak-border); display: flex; flex-direction: column; overflow: clip; }"));
+  assert.ok(css.includes(".acorn-grp_hn_hero {") && css.includes("block-size: 23.125rem;"));
+
+  // 4. Mobile-only button stays `display: none` in base layer and is not overridden by `.oak-button-*` in @layer components
+  const btnCompCls = ir.styles.classes.filter(c => c.role === "button");
+  assert.ok(btnCompCls.every(c => c.decls.display === undefined));
+});
+
+test("Bounding-box parity fixes keep sticky nav first in DOM even when zIndex=99 and overflowX=hidden", () => {
+  const studio = createStudioState();
+  const below = studio.addHtmlElementAcorn("code", { x: 40, y: 120, width: 320, height: 100, isClick: false });
+  below.zIndex = 1;
+  const stickyNav = studio.addBlankContainerAcorn(0, 0, 960, 64);
+  stickyNav.positionMode = "sticky";
+  stickyNav.zIndex = 99;
+  stickyNav.widgetRole = "nav";
+
+  const { pages, css } = compileProject(studio.state.project);
+  const html = pages[0].html;
+  assert.ok(html.indexOf(stickyNav.id) < html.indexOf(below.id));
+  assert.ok(css.includes("overflow-x: clip;"));
+  assert.ok(css.includes(`block-size: ${(100 / 16).toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}rem;`));
 });

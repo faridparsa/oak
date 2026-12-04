@@ -310,7 +310,6 @@ function buildAppearanceDecls(node, bundler) {
     decls["border-radius"] = radCss;
     decls["font-size"] = pxToRem(fx.fontSize || 13);
     decls["font-weight"] = String(fx.fontWeight || 600);
-    decls["display"] = "flex";
     decls["align-items"] = "center";
     decls["justify-content"] = "center";
     decls["gap"] = "0.375rem";
@@ -442,7 +441,11 @@ function buildGeometryProps(node, vs, { parentLayoutMode, parentWidth, vpKey, ne
   } else if (sizing.heightMode === "fill" && inFlow) {
     geom["block-size"] = "100%";
   } else if (node.type !== "line") {
-    geom["min-block-size"] = pxToRem(vs.height || 32);
+    if ((!inFlow || node.type === "image") && vs.height && Number(vs.height) > 0) {
+      geom["block-size"] = pxToRem(vs.height);
+    } else {
+      geom["min-block-size"] = pxToRem(vs.height || 32);
+    }
   }
   if (vs.minWidth) geom["min-inline-size"] = pxToRem(vs.minWidth);
   if (vs.maxWidth) geom["max-inline-size"] = pxToRem(vs.maxWidth);
@@ -596,7 +599,7 @@ export function buildOakIR(reconciledProject) {
         vpGeoms[vk] = buildGeometryProps(node, node.viewStates?.[effectiveVk], {
           parentLayoutMode,
           parentWidth,
-          vpKey: useFallbackToNormal ? vk : effectiveVk,
+          vpKey: effectiveVk,
           needsContainerContext
         });
       }

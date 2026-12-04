@@ -170,6 +170,24 @@ ${indent}  </div>
 ${indent}</nav>`;
 }
 
+function sortNodesForDom(nodes, isFreeformScope = true) {
+  const getBox = (n) => (n.viewStates?.normal?.present ? n.viewStates.normal : (n.viewStates?.mobile || n.viewStates?.wide || n.viewStates?.xwide || {}));
+  return [...(nodes || [])].sort((a, b) => {
+    const av = getBox(a);
+    const bv = getBox(b);
+    if (isFreeformScope) {
+      const aTopSticky = av.positionMode === "sticky" && (av.y || 0) <= 24 ? 0 : 1;
+      const bTopSticky = bv.positionMode === "sticky" && (bv.y || 0) <= 24 ? 0 : 1;
+      if (aTopSticky !== bTopSticky) return aTopSticky - bTopSticky;
+      const dy = (av.y || 0) - (bv.y || 0);
+      if (dy !== 0) return dy;
+      const dx = (av.x || 0) - (bv.x || 0);
+      if (dx !== 0) return dx;
+    }
+    return (av.zIndex || 0) - (bv.zIndex || 0);
+  });
+}
+
 function renderIrNodeHtml(node, currentPageId, pageHrefMap, navigation, ctx, indent = "    ", forceModalVisible = false) {
   const showModal = forceModalVisible || Boolean(node?.isModalTarget);
   if (!node || !isNodeVisibleAnywhere(node, showModal)) return "";
@@ -188,8 +206,9 @@ function renderIrNodeHtml(node, currentPageId, pageHrefMap, navigation, ctx, ind
   let inner = "";
 
   if (isContainerNode(node)) {
-    const visKids = (node.children || []).filter(c => isNodeVisibleAnywhere(c, showModal))
-      .sort((a, b) => (a.viewStates?.normal?.zIndex || 0) - (b.viewStates?.normal?.zIndex || 0));
+    const layoutMode = node.viewStates?.normal?.layout?.mode || "freeform";
+    const isStdFreeform = !node.widgetRole && layoutMode === "freeform";
+    const visKids = sortNodesForDom((node.children || []).filter(c => isNodeVisibleAnywhere(c, showModal)), isStdFreeform);
     const role = node.widgetRole;
 
     if (role === "nav") {
@@ -733,9 +752,7 @@ export function emitPagesAndRuntime(ir) {
       inForm: false
     };
 
-    const bodyNodes = (page.children || [])
-      .filter(isNodeVisibleAnywhere)
-      .sort((a, b) => (a.viewStates?.normal?.zIndex || 0) - (b.viewStates?.normal?.zIndex || 0))
+    const bodyNodes = sortNodesForDom((page.children || []).filter(isNodeVisibleAnywhere), true)
       .map(c => renderIrNodeHtml(c, page.id, pageHrefMap, ir.navigation, ctx, "    "))
       .filter(Boolean)
       .join("\n");

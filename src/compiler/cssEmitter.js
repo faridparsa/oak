@@ -17,11 +17,12 @@ function buildPageRule(page) {
   const pgCls = `.page-${sanitizeClassId(page.id)}`;
   const bg = page.background || {};
   const typ = page.typography || {};
+  const ovx = page.overflowX || "hidden";
   const props = {
     "min-block-size": pxToRem(normHeight),
     "max-inline-size": page.maxWidth || "1440px",
     "padding": pxToRem(page.padding || 0),
-    "overflow-x": page.overflowX || "hidden"
+    "overflow-x": ovx === "hidden" ? "clip" : ovx
   };
   if (bg.color && bg.color !== "#ffffff") props["background-color"] = bg.color;
   const bgLayers = [];
@@ -62,7 +63,7 @@ const COMPONENT_RULES = [
   "  .oak-page { position: relative; inline-size: 100%; max-inline-size: 90rem; margin-inline: auto; min-block-size: 33.75rem; container-type: inline-size; }",
   "  .oak-container { position: relative; container-type: inline-size; }",
   "  .oak-input { background: #fff; border: 1px solid #cbd5e1; border-radius: 0.4375rem; padding: 0.4375rem 0.625rem; font-size: 0.75rem; font-family: inherit; }",
-  "  .oak-table { border-collapse: collapse; background: #fff; border: 1px solid #cbd5e1; font-size: 0.75rem; }",
+  "  .oak-table { border-collapse: collapse; table-layout: fixed; background: #fff; border: 1px solid #cbd5e1; font-size: 0.75rem; }",
   "  .oak-table th, .oak-table td { border: 1px solid #e2e8f0; padding: 0.375rem 0.625rem; text-align: left; }",
   "  .oak-table th { background: #f8fafc; }",
   "  .oak-table--striped tbody tr:nth-child(even) { background: #f8fafc; }",
@@ -96,18 +97,20 @@ const COMPONENT_RULES = [
   "  .oak-acc-item summary { cursor: pointer; font-weight: 600; font-size: 0.8125rem; list-style: none; }",
   "  .oak-acc-item::details-content { block-size: 0; opacity: 0; transition: block-size 0.24s ease, opacity 0.2s ease, content-visibility 0.24s allow-discrete; }",
   "  .oak-acc-item[open]::details-content { block-size: auto; opacity: 1; }",
-  "  .oak-beforeafter { position: relative; overflow: hidden; border: 1px solid var(--oak-border); }",
+  "  .oak-btn { display: flex; align-items: center; justify-content: center; gap: 0.375rem; text-decoration: none; cursor: pointer; }",
+  "  .oak-img { display: block; object-fit: cover; }",
+  "  .oak-beforeafter { position: relative; overflow: clip; border: 1px solid var(--oak-border); }",
   "  .oak-ba-after, .oak-ba-before { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }",
   "  .oak-ba-before-wrap { position: absolute; inset: 0 50% 0 0; overflow: hidden; border-inline-end: 2px solid #fff; }",
   "  .oak-ba-range { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; cursor: ew-resize; margin: 0; }",
   "  .oak-ba-tag { position: absolute; inset-block-start: 0.5rem; background: rgba(0,0,0,0.65); color: #fff; font-size: 0.6875rem; padding: 0.125rem 0.375rem; border-radius: 0.25rem; pointer-events: none; }",
   "  .oak-ba-tag.left { inset-inline-start: 0.5rem; } .oak-ba-tag.right { inset-inline-end: 0.5rem; }",
-  "  .oak-carousel { position: relative; overflow: hidden; }",
-  "  .oak-carousel-track { display: flex; inline-size: 100%; block-size: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; scrollbar-width: none; }",
+  "  .oak-carousel { position: relative; overflow: clip; }",
+  "  .oak-carousel-track { display: flex; inline-size: 100%; block-size: 100%; overflow-x: auto; overflow-y: clip; scroll-snap-type: x mandatory; scroll-behavior: smooth; scrollbar-width: none; }",
   "  .oak-carousel-track::-webkit-scrollbar { display: none; }",
   "  .oak-carousel-track::scroll-button(left), .oak-carousel-track::scroll-button(right) { background: rgba(0,0,0,0.55); color: #fff; border: none; border-radius: 50%; inline-size: 2rem; block-size: 2rem; cursor: pointer; }",
   "  .oak-carousel-track::scroll-marker-group { display: flex; gap: 0.25rem; justify-content: center; }",
-  "  .oak-carousel-slide { flex: 0 0 100%; scroll-snap-align: center; margin: 0; inline-size: 100%; block-size: 100%; position: relative; }",
+  "  .oak-carousel-slide { flex: 0 0 100%; scroll-snap-align: center; margin: 0; inline-size: 100%; block-size: 100%; position: relative; overflow: clip; }",
   "  .oak-carousel-slide::scroll-marker { content: ''; inline-size: 0.5rem; block-size: 0.5rem; border-radius: 50%; background: rgba(255,255,255,0.45); }",
   "  .oak-carousel-slide::scroll-marker:target-current { background: #fff; }",
   "  .oak-carousel-slide img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }",
@@ -118,8 +121,8 @@ const COMPONENT_RULES = [
   "  .oak-car-dot { inline-size: 0.5rem; block-size: 0.5rem; border-radius: 50%; border: none; background: rgba(255,255,255,0.45); cursor: pointer; padding: 0; }",
   "  .oak-car-dot.is-active { background: #fff; }",
   "  .oak-theme-toggle { border: none; cursor: pointer; font-weight: 600; }",
-  "  .oak-product { border: 1px solid var(--oak-border); display: flex; flex-direction: column; overflow: hidden; }",
-  "  .oak-product-img { inline-size: 100%; flex: 1; min-block-size: 7rem; object-fit: cover; }",
+  "  .oak-product { border: 1px solid var(--oak-border); display: flex; flex-direction: column; overflow: clip; }",
+  "  .oak-product-img { inline-size: 100%; flex: 1 1 0%; min-block-size: 0; object-fit: cover; display: block; }",
   "  .oak-product-body { padding: 0.625rem; display: flex; flex-direction: column; gap: 0.375rem; }",
   "  .oak-product-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.8125rem; font-weight: 700; }",
   "  .oak-product-head h3 { margin: 0; font-size: 0.8125rem; }",
@@ -182,8 +185,8 @@ export function emitStylesCss(ir) {
   // 1. Reset Layer
   chunks.push("@layer reset {");
   chunks.push("  *, *::before, *::after { box-sizing: border-box; }");
+  chunks.push("  body, h1, h2, h3, h4, h5, h6, p, pre, figure, blockquote, ul, ol, dl, dd { margin: 0; }");
   chunks.push("  :root { interpolate-size: allow-keywords; }");
-  chunks.push("  body { margin: 0; }");
   chunks.push("  dialog.oak-dialog { border: none; padding: 0; background: transparent; color: inherit; }");
   chunks.push("  dialog.oak-dialog::backdrop { background: rgba(9, 9, 11, 0.55); backdrop-filter: blur(4px); }");
   chunks.push("}");
@@ -296,14 +299,14 @@ export function emitStylesCss(ir) {
     chunks.push(...buildPageRule(page));
     collectNodeRules(page.children);
   }
+  chunks.push(...COMPONENT_RULES);
   chunks.push(...baseGeomRules);
   chunks.push(...navAnchorRules);
   chunks.push("}");
   chunks.push("");
 
-  // 4. Components Layer (Core semantic classes + deduplicated appearance classes from OakIR)
+  // 4. Components Layer (Deduplicated appearance classes from OakIR — no structural display overrides)
   chunks.push("@layer components {");
-  chunks.push(...COMPONENT_RULES);
   for (const cls of ir.styles?.classes || []) {
     const line = formatBlock(`.${cls.className}`, cls.decls, "  ");
     if (line) chunks.push(line);

@@ -8,7 +8,7 @@ import {
   UNIT_MODES,
   VIEWPORTS
 } from "../core/constants.js";
-import { getLeafHtmlChild, isLeafAcorn } from "../core/schema.js";
+import { getLeafHtmlChild, syncAutoMenusWithPages } from "../core/schema.js";
 import { escapeHtml } from "./renderElement.js";
 
 const SVG = {
@@ -24,10 +24,16 @@ const SVG = {
   alignBottom: `<svg viewBox="0 0 24 24"><line x1="4" y1="20" x2="20" y2="20"/><rect x="6" y="4" width="5" height="12" rx="1"/><rect x="13" y="8" width="5" height="8" rx="1"/></svg>`
 };
 
+function parseObjectPosition(posStr) {
+  const parts = String(posStr || "50% 50%").trim().split(/\s+/);
+  const x = parseInt(parts[0], 10);
+  const y = parseInt(parts[1], 10);
+  return { x: Number.isFinite(x) ? x : 50, y: Number.isFinite(y) ? y : 50 };
+}
+
 /**
  * Render Right Panel Properties Tab with collapsible sections:
  * Layout & Units, Typography & Color, Box & Effects, HTML Attributes & Sync.
- * Quiet Q&A is intentionally omitted per oak v1.0 architecture rules.
  */
 export function renderInspector(studio, layer, onRender) {
   const box = document.getElementById("inspector");
@@ -47,6 +53,7 @@ export function renderInspector(studio, layer, onRender) {
     const pg = studio.getCurrentPageAcorn();
     if (sc && sc.type === "view" && pg) {
       const vw = VIEWPORTS[state.currentViewport].width;
+      pg.seo = pg.seo || { title: pg.name, description: "", ogImage: "" };
       box.innerHTML = `
         <div class="panel-header"><h3>Page Acorn: ${escapeHtml(pg.name)} (${escapeHtml(sc.name)})</h3></div>
         <div class="prop-grid">
@@ -54,12 +61,22 @@ export function renderInspector(studio, layer, onRender) {
           <div class="prop-field"><label>Width (VIEW)</label><input type="number" value="${vw}" disabled title="Page width follows VIEW"></div>
           <div class="prop-field"><label>Height (Vertical)</label><input id="insp-view-height" type="number" min="240" value="${sc.height || DEFAULT_VIEW_HEIGHT}"></div>
         </div>
-        <button class="btn" id="insp-del-page" style="width:100%;margin-bottom:8px;color:#f87171;">Delete Page Acorn</button>
+        <details class="insp-section" open>
+          <summary>Page SEO &amp; Sharing</summary>
+          <div class="prop-grid">
+            <div class="prop-field" style="grid-column:span 2;"><label>SEO Title</label><input id="insp-seo-title" value="${escapeHtml(pg.seo.title || pg.name)}"></div>
+            <div class="prop-field" style="grid-column:span 2;"><label>Meta Description</label><textarea id="insp-seo-desc" rows="2" placeholder="Describe this page...">${escapeHtml(pg.seo.description || "")}</textarea></div>
+            <div class="prop-field" style="grid-column:span 2;"><label>OG Image URL</label><input id="insp-seo-og" value="${escapeHtml(pg.seo.ogImage || "")}" placeholder="https://..."></div>
+          </div>
+        </details>
+        <div style="display:flex;gap:6px;margin-bottom:8px;">
+          <button class="btn" id="insp-dup-page" style="flex:1;">Duplicate Page</button>
+          <button class="btn" id="insp-del-page" style="flex:1;color:#f87171;">Delete Page</button>
+        </div>
         <p style="color:var(--text-dim);margin:0;font-size:11px;">Each PAGE Acorn holds 4 VIEW Acorns (Mobile, Normal, Wide, Extra Wide) and can be resized vertically.</p>
       `;
       box.querySelector("#insp-page-name").oninput = (e) => {
-        pg.name = e.target.value;
-        studio.notify("page-rename");
+        studio.renamePageAcorn(pg.id, e.target.value);
         onRender({ skipInspector: true });
       };
       box.querySelector("#insp-view-height").oninput = (e) => {
@@ -67,10 +84,11 @@ export function renderInspector(studio, layer, onRender) {
         studio.notify("view-height");
         onRender({ skipInspector: true });
       };
-      box.querySelector("#insp-del-page").onclick = () => {
-        studio.deletePageAcorn(pg.id);
-        onRender();
-      };
+      box.querySelector("#insp-seo-title").oninput = (e) => { pg.seo.title = e.target.value; studio.notify("seo"); };
+      box.querySelector("#insp-seo-desc").oninput = (e) => { pg.seo.description = e.target.value; studio.notify("seo"); };
+      box.querySelector("#insp-seo-og").oninput = (e) => { pg.seo.ogImage = e.target.value; studio.notify("seo"); };
+      box.querySelector("#insp-dup-page").onclick = () => { studio.duplicatePageAcorn(pg.id); onRender(); };
+      box.querySelector("#insp-del-page").onclick = () => { studio.deletePageAcorn(pg.id); onRender(); };
       return;
     }
 
@@ -99,11 +117,12 @@ export function renderInspector(studio, layer, onRender) {
             <option value="flex-row" ${layout.mode === "flex-row" ? "selected" : ""}>Flex Row</option>
             <option value="flex-col" ${layout.mode === "flex-col" ? "selected" : ""}>Flex Column</option>
             <option value="grid" ${layout.mode === "grid" ? "selected" : ""}>CSS Grid</option>
+            <option value="masonry" ${layout.mode === "masonry" ? "selected" : ""}>Masonry Grid</option>
           </select>
         </div>
         <div class="prop-field">
-          <label>Grid Columns</label>
-          <input id="insp-layout-cols" type="number" min="1" max="12" value="${layout.gridCols ?? 2}" ${layout.mode !== "grid" ? "disabled" : ""}>
+          <label>Columns (Grid/Masonry)</label>
+          <input id="insp-layout-cols" type="number" min="1" max="12" value="${layout.gridCols ?? 2}" ${!["grid", "masonry"].includes(layout.mode) ? "disabled" : ""}>
         </div>
         <div class="prop-field"><label>Padding (px)</label><input id="insp-layout-pad" type="number" min="0" max="96" value="${layout.padding ?? 12}"></div>
         <div class="prop-field"><label>Gap (px)</label><input id="insp-layout-gap" type="number" min="0" max="96" value="${layout.gap ?? 12}"></div>
@@ -128,12 +147,12 @@ export function renderInspector(studio, layer, onRender) {
       </div>`
     : "";
 
-  const isTextLike = TEXT_PROP_TYPES.has(htmlTarget.type) || PLACEHOLDER_INPUT_TYPES.has(htmlTarget.type) || htmlTarget.type === "nav";
+  const isTextLike = TEXT_PROP_TYPES.has(htmlTarget.type) || PLACEHOLDER_INPUT_TYPES.has(htmlTarget.type) || ["nav", "themetoggle"].includes(htmlTarget.type);
   const typographyHtml = isTextLike
     ? `
       <div class="prop-grid">
-        ${TEXT_PROP_TYPES.has(htmlTarget.type)
-          ? `<div class="prop-field" style="grid-column:span 2;"><label>Text</label><input id="insp-html-text" value="${escapeHtml(htmlTarget.text || "")}"></div>`
+        ${TEXT_PROP_TYPES.has(htmlTarget.type) || htmlTarget.type === "themetoggle"
+          ? `<div class="prop-field" style="grid-column:span 2;"><label>Text${["text", "quote"].includes(htmlTarget.type) ? " (supports **bold**, *italic*, [link](url))" : ""}</label><input id="insp-html-text" value="${escapeHtml(htmlTarget.text || "")}"></div>`
           : ""}
         ${PLACEHOLDER_INPUT_TYPES.has(htmlTarget.type)
           ? `<div class="prop-field" style="grid-column:span 2;"><label>Placeholder</label><input id="insp-html-ph" value="${escapeHtml(htmlTarget.placeholder || "")}"></div>`
@@ -174,6 +193,7 @@ export function renderInspector(studio, layer, onRender) {
       </div>`;
   }
   if (htmlTarget.type === "image") {
+    const pos = parseObjectPosition(htmlTarget.objectPosition);
     attrsHtml += `
       <div class="prop-grid">
         <div class="prop-field"><label>Alt Text</label><input id="insp-img-alt" value="${escapeHtml(htmlTarget.alt || "")}" placeholder="Describe image"></div>
@@ -183,6 +203,17 @@ export function renderInspector(studio, layer, onRender) {
             ${["cover", "contain", "fill"].map(f => `<option value="${f}" ${(htmlTarget.objectFit || "cover") === f ? "selected" : ""}>${f}</option>`).join("")}
           </select>
         </div>
+        <div class="prop-field"><label>Focal X (${pos.x}%)</label><input id="insp-img-fx" type="range" min="0" max="100" value="${pos.x}"></div>
+        <div class="prop-field"><label>Focal Y (${pos.y}%)</label><input id="insp-img-fy" type="range" min="0" max="100" value="${pos.y}"></div>
+        <div class="prop-field">
+          <label>On Click</label>
+          <select id="insp-img-click">
+            <option value="none" ${(htmlTarget.onClickAction || "none") === "none" ? "selected" : ""}>None</option>
+            <option value="link" ${htmlTarget.onClickAction === "link" ? "selected" : ""}>Follow Link</option>
+            <option value="lightbox" ${htmlTarget.onClickAction === "lightbox" ? "selected" : ""}>Open Lightbox</option>
+          </select>
+        </div>
+        <div class="prop-field"><label>Caption</label><input id="insp-img-caption" value="${escapeHtml(htmlTarget.caption || "")}" placeholder="Artwork caption"></div>
         <div class="prop-field"><label>Brightness (${htmlTarget.brightness ?? 100}%)</label><input id="insp-img-bright" type="range" min="50" max="150" value="${htmlTarget.brightness ?? 100}"></div>
         <div class="prop-field"><label>Contrast (${htmlTarget.contrast ?? 100}%)</label><input id="insp-img-contrast" type="range" min="50" max="150" value="${htmlTarget.contrast ?? 100}"></div>
         <div class="prop-field" style="grid-column:span 2;"><label>Saturate (${htmlTarget.saturate ?? 100}%)</label><input id="insp-img-sat" type="range" min="0" max="200" value="${htmlTarget.saturate ?? 100}"></div>
@@ -199,6 +230,7 @@ export function renderInspector(studio, layer, onRender) {
             <option value="_blank" ${htmlTarget.target === "_blank" ? "selected" : ""}>New Tab (_blank)</option>
           </select>
         </div>
+        <div class="prop-field" style="grid-column:span 2;"><label>Download File URL / data: URI</label><input id="insp-attr-dl" value="${escapeHtml(htmlTarget.downloadUrl || "")}" placeholder="data:application/pdf;base64,... or URL"></div>
       </div>`;
   }
   if (["textbox", "email", "password", "number", "textarea", "select", "checkbox", "radio", "date", "range"].includes(htmlTarget.type)) {
@@ -219,17 +251,94 @@ export function renderInspector(studio, layer, onRender) {
   }
   if (htmlTarget.type === "nav") {
     const menus = studio.state.navigation.menus || [];
+    const activeMenu = menus.find(m => m.id === (htmlTarget.menuId || studio.state.navigation.activeMenuId)) || menus[0];
     attrsHtml += `
       <div class="prop-grid">
         <div class="prop-field" style="grid-column:span 2;">
           <label>Bound Menu</label>
           <select id="insp-nav-menuid">
-            ${menus.map(m => `<option value="${m.id}" ${(htmlTarget.menuId || studio.state.navigation.activeMenuId) === m.id ? "selected" : ""}>${escapeHtml(m.name)}</option>`).join("")}
+            ${menus.map(m => `<option value="${m.id}" ${activeMenu?.id === m.id ? "selected" : ""}>${escapeHtml(m.name)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="prop-field" style="grid-column:span 2;"><label>Brand Label</label><input id="insp-nav-brand" value="${escapeHtml(activeMenu?.brandLabel || "")}"></div>
+        <div class="prop-field">
+          <label>Orientation</label>
+          <select id="insp-nav-orient">
+            <option value="horizontal" ${activeMenu?.orientation === "horizontal" ? "selected" : ""}>Horizontal</option>
+            <option value="vertical" ${activeMenu?.orientation === "vertical" ? "selected" : ""}>Vertical</option>
+          </select>
+        </div>
+        <div class="prop-field">
+          <label>Mobile Collapse</label>
+          <select id="insp-nav-mobile">
+            <option value="drawer" ${activeMenu?.mobileMode === "drawer" ? "selected" : ""}>Slide-in Drawer (&equiv;)</option>
+            <option value="dots" ${activeMenu?.mobileMode === "dots" ? "selected" : ""}>Three-Dots (&ctdot;)</option>
+            <option value="bottom-tabs" ${activeMenu?.mobileMode === "bottom-tabs" ? "selected" : ""}>Bottom Tabs</option>
+          </select>
+        </div>
+        <label class="prop-check"><input type="checkbox" id="insp-nav-sticky" ${activeMenu?.sticky ? "checked" : ""}> Sticky</label>
+        <label class="prop-check"><input type="checkbox" id="insp-nav-autosync" ${activeMenu?.autoSyncPages ? "checked" : ""}> Auto-sync Pages</label>
+        <div class="prop-field"><label>CTA Label</label><input id="insp-nav-cta-lbl" value="${escapeHtml(activeMenu?.cta?.label || "")}"></div>
+        <div class="prop-field">
+          <label>CTA Page Link</label>
+          <select id="insp-nav-cta-link">
+            <option value="">None</option>
+            ${state.pages.map(p => `<option value="${p.id}" ${activeMenu?.cta?.linkTo === p.id ? "selected" : ""}>${escapeHtml(p.name)}</option>`).join("")}
           </select>
         </div>
       </div>
-      <button class="btn" id="insp-open-nav-tab" style="width:100%;margin-bottom:8px;">Edit Menu in Navigation Tab &rarr;</button>`;
+      <button class="btn" id="insp-open-nav-tab" style="width:100%;margin-bottom:8px;">Edit Menu Links in Navigation Tab &rarr;</button>`;
   }
+  if (htmlTarget.type === "accordion") {
+    const itemsText = (htmlTarget.items || []).map(it => `${it.title} | ${it.body}`).join("\n");
+    attrsHtml += `
+      <div class="prop-grid">
+        <div class="prop-field" style="grid-column:span 2;"><label>Accordion Items (Title | Body per line)</label><textarea id="insp-acc-items" rows="4">${escapeHtml(itemsText)}</textarea></div>
+      </div>`;
+  }
+  if (htmlTarget.type === "beforeafter") {
+    attrsHtml += `
+      <div class="prop-grid">
+        <div class="prop-field" style="grid-column:span 2;"><label>Before Image URL</label><input id="insp-ba-before" value="${escapeHtml(htmlTarget.beforeSrc || "")}"></div>
+        <div class="prop-field" style="grid-column:span 2;"><label>After Image URL</label><input id="insp-ba-after" value="${escapeHtml(htmlTarget.afterSrc || "")}"></div>
+        <div class="prop-field"><label>Before Label</label><input id="insp-ba-blbl" value="${escapeHtml(htmlTarget.beforeLabel || "Before")}"></div>
+        <div class="prop-field"><label>After Label</label><input id="insp-ba-albl" value="${escapeHtml(htmlTarget.afterLabel || "After")}"></div>
+      </div>`;
+  }
+  if (htmlTarget.type === "carousel") {
+    const slidesText = (htmlTarget.slides || []).map(s => `${s.title || ""} | ${s.caption || ""} | ${s.src || ""}`).join("\n");
+    attrsHtml += `
+      <div class="prop-grid">
+        <div class="prop-field" style="grid-column:span 2;"><label>Slides (Title | Caption | ImageURL per line)</label><textarea id="insp-car-slides" rows="4">${escapeHtml(slidesText)}</textarea></div>
+      </div>`;
+  }
+  if (htmlTarget.type === "product") {
+    attrsHtml += `
+      <div class="prop-grid">
+        <div class="prop-field" style="grid-column:span 2;"><label>Product Title</label><input id="insp-prod-title" value="${escapeHtml(htmlTarget.title || "")}"></div>
+        <div class="prop-field"><label>Price</label><input id="insp-prod-price" type="number" min="0" step="0.01" value="${htmlTarget.price ?? 48}"></div>
+        <div class="prop-field"><label>Currency</label><input id="insp-prod-curr" value="${escapeHtml(htmlTarget.currency || "$")}"></div>
+        <div class="prop-field" style="grid-column:span 2;"><label>Variants (comma separated)</label><input id="insp-prod-vars" value="${escapeHtml((htmlTarget.variants || []).join(", "))}"></div>
+        <div class="prop-field" style="grid-column:span 2;"><label>Product Image URL</label><input id="insp-prod-src" value="${escapeHtml(htmlTarget.src || "")}"></div>
+        <div class="prop-field" style="grid-column:span 2;"><label>External Checkout URL (optional)</label><input id="insp-prod-url" value="${escapeHtml(htmlTarget.checkoutUrl || "")}" placeholder="https://..."></div>
+      </div>`;
+  }
+  if (isContainer) {
+    attrsHtml += `
+      <div class="prop-grid" style="padding-top:6px;border-top:1px solid var(--border);">
+        <div class="prop-field"><label>Form Action URL</label><input id="insp-form-action" value="${escapeHtml(layer.formAction || "")}" placeholder="Leave empty for inline handler"></div>
+        <div class="prop-field">
+          <label>Form Method</label>
+          <select id="insp-form-method">
+            <option value="POST" ${(layer.formMethod || "POST") === "POST" ? "selected" : ""}>POST</option>
+            <option value="GET" ${layer.formMethod === "GET" ? "selected" : ""}>GET</option>
+          </select>
+        </div>
+        <div class="prop-field" style="grid-column:span 2;"><label>Form Success Message</label><input id="insp-form-msg" value="${escapeHtml(layer.formSuccessMsg || "Thank you! Submission received.")}"></div>
+      </div>`;
+  }
+
+  const canGlobal = isContainer || htmlTarget.type === "nav";
 
   box.innerHTML = `
     <div class="panel-header"><h3>${escapeHtml(layer.name)}${leafChild ? ' <span class="doc-badge" style="font-size:9px;">1:1 Leaf</span>' : ""}</h3></div>
@@ -323,6 +432,18 @@ export function renderInspector(studio, layer, onRender) {
             <option value="auto" ${layer.overflow === "auto" ? "selected" : ""}>Auto Scroll</option>
           </select>
         </div>
+        <div class="prop-field">
+          <label>Hover Effect</label>
+          <select id="insp-hover-fx">
+            ${["none", "lift", "zoom", "fade", "border"].map(h => `<option value="${h}" ${(layer.hoverEffect || "none") === h ? "selected" : ""}>${h}</option>`).join("")}
+          </select>
+        </div>
+        <div class="prop-field">
+          <label>Scroll Reveal</label>
+          <select id="insp-scroll-rev">
+            ${["none", "fade-up", "fade-in", "slide-left"].map(s => `<option value="${s}" ${(layer.scrollReveal || "none") === s ? "selected" : ""}>${s}</option>`).join("")}
+          </select>
+        </div>
         <div class="prop-field" style="grid-column:span 2;"><label>Opacity (${Math.round((layer.opacity ?? 1) * 100)}%)</label><input id="insp-opacity" type="range" min="0.1" max="1" step="0.05" value="${layer.opacity ?? 1}"></div>
       </div>
     </details>
@@ -330,6 +451,7 @@ export function renderInspector(studio, layer, onRender) {
     <details class="insp-section" open>
       <summary>HTML Attributes &amp; Sync</summary>
       ${attrsHtml}
+      ${canGlobal ? `<label class="prop-check" style="margin-bottom:8px;"><input type="checkbox" id="insp-is-global" ${layer.isGlobal ? "checked" : ""}> Global Master Acorn (Sync across all Pages)</label>` : ""}
       <div class="prop-field" style="margin-bottom:6px;">
         <label>Link to Page Acorn</label>
         <select id="insp-link-to">
@@ -368,19 +490,12 @@ export function renderInspector(studio, layer, onRender) {
   box.querySelector("#insp-w").oninput = (e) => updateProp("width", Math.max(16, Number(e.target.value) || 16), true);
   box.querySelector("#insp-h").oninput = (e) => updateProp("height", Math.max(4, Number(e.target.value) || 4), true);
   box.querySelector("#insp-unit-mode").onchange = (e) => updateProp("unitMode", e.target.value, true);
-  box.querySelector("#insp-sizing-w").onchange = (e) => {
-    studio.updateChildSizing(layer, { widthMode: e.target.value });
-    onRender();
-  };
-  box.querySelector("#insp-sizing-h").onchange = (e) => {
-    studio.updateChildSizing(layer, { heightMode: e.target.value });
-    onRender();
-  };
-  box.querySelector("#insp-width-pct").oninput = (e) => {
-    studio.updateChildSizing(layer, {}, Number(e.target.value) || 50);
-    onRender({ skipInspector: true });
-  };
+  box.querySelector("#insp-sizing-w").onchange = (e) => { studio.updateChildSizing(layer, { widthMode: e.target.value }); onRender(); };
+  box.querySelector("#insp-sizing-h").onchange = (e) => { studio.updateChildSizing(layer, { heightMode: e.target.value }); onRender(); };
+  box.querySelector("#insp-width-pct").oninput = (e) => { studio.updateChildSizing(layer, {}, Number(e.target.value) || 50); onRender({ skipInspector: true }); };
   box.querySelector("#insp-opacity").oninput = (e) => updateProp("opacity", Number(e.target.value), true);
+  box.querySelector("#insp-hover-fx").onchange = (e) => updateProp("hoverEffect", e.target.value, true);
+  box.querySelector("#insp-scroll-rev").onchange = (e) => updateProp("scrollReveal", e.target.value, true);
 
   if (isContainer) {
     box.querySelector("#insp-layout-mode").onchange = (e) => { studio.updateContainerLayout(layer, { mode: e.target.value }); onRender(); };
@@ -389,6 +504,9 @@ export function renderInspector(studio, layer, onRender) {
     box.querySelector("#insp-layout-gap").oninput = (e) => { studio.updateContainerLayout(layer, { gap: Math.max(0, Number(e.target.value) || 0) }); onRender({ skipInspector: true }); };
     box.querySelector("#insp-layout-align").onchange = (e) => { studio.updateContainerLayout(layer, { alignItems: e.target.value }); onRender(); };
     box.querySelector("#insp-layout-justify").onchange = (e) => { studio.updateContainerLayout(layer, { justifyContent: e.target.value }); onRender(); };
+    box.querySelector("#insp-form-action").oninput = (e) => updateProp("formAction", e.target.value, true);
+    box.querySelector("#insp-form-method").onchange = (e) => updateProp("formMethod", e.target.value, true);
+    box.querySelector("#insp-form-msg").oninput = (e) => updateProp("formSuccessMsg", e.target.value, true);
   }
 
   const bindHtml = (sel, prop, transform = v => v, eventName = "oninput") => {
@@ -415,11 +533,25 @@ export function renderInspector(studio, layer, onRender) {
   bindHtml("#insp-html-src", "src");
   bindHtml("#insp-img-alt", "alt");
   bindHtml("#insp-img-fit", "objectFit", v => v, "onchange");
+  bindHtml("#insp-img-click", "onClickAction", v => v, "onchange");
+  bindHtml("#insp-img-caption", "caption");
   bindHtml("#insp-img-bright", "brightness", v => Number(v));
   bindHtml("#insp-img-contrast", "contrast", v => Number(v));
   bindHtml("#insp-img-sat", "saturate", v => Number(v));
+
+  const fxEl = box.querySelector("#insp-img-fx");
+  const fyEl = box.querySelector("#insp-img-fy");
+  if (fxEl && fyEl) {
+    const syncFocal = () => {
+      updateHtmlProp("objectPosition", `${fxEl.value}% ${fyEl.value}%`, true);
+    };
+    fxEl.oninput = syncFocal;
+    fyEl.oninput = syncFocal;
+  }
+
   bindHtml("#insp-attr-href", "href");
   bindHtml("#insp-attr-target", "target", v => v, "onchange");
+  bindHtml("#insp-attr-dl", "downloadUrl");
 
   const reqChk = box.querySelector("#insp-attr-required");
   if (reqChk) reqChk.onchange = (e) => updateHtmlProp("required", Boolean(e.target.checked), true);
@@ -431,13 +563,67 @@ export function renderInspector(studio, layer, onRender) {
   const tblRows = box.querySelector("#insp-tbl-rows");
   if (tblRows) tblRows.oninput = (e) => updateHtmlProp("rows", e.target.value.split("\n").map(line => line.split(",").map(c => c.trim())), true);
 
-  const navSel = box.querySelector("#insp-nav-menuid");
-  if (navSel) navSel.onchange = (e) => updateHtmlProp("menuId", e.target.value, true);
-  const openNavBtn = box.querySelector("#insp-open-nav-tab");
-  if (openNavBtn) {
-    openNavBtn.onclick = () => {
-      studio.state.rightTab = "navigation";
-      onRender();
+  if (htmlTarget.type === "nav") {
+    const menus = studio.state.navigation.menus || [];
+    const activeMenu = menus.find(m => m.id === (htmlTarget.menuId || studio.state.navigation.activeMenuId)) || menus[0];
+    box.querySelector("#insp-nav-menuid").onchange = (e) => { updateHtmlProp("menuId", e.target.value, false); onRender(); };
+    box.querySelector("#insp-nav-brand").oninput = (e) => { if (activeMenu) { activeMenu.brandLabel = e.target.value; studio.notify("navigation"); onRender({ skipInspector: true }); } };
+    box.querySelector("#insp-nav-orient").onchange = (e) => { if (activeMenu) { activeMenu.orientation = e.target.value; studio.notify("navigation"); onRender(); } };
+    box.querySelector("#insp-nav-mobile").onchange = (e) => { if (activeMenu) { activeMenu.mobileMode = e.target.value; studio.notify("navigation"); onRender(); } };
+    box.querySelector("#insp-nav-sticky").onchange = (e) => { if (activeMenu) { activeMenu.sticky = Boolean(e.target.checked); studio.notify("navigation"); onRender({ skipInspector: true }); } };
+    box.querySelector("#insp-nav-autosync").onchange = (e) => {
+      if (activeMenu) {
+        activeMenu.autoSyncPages = Boolean(e.target.checked);
+        if (activeMenu.autoSyncPages) syncAutoMenusWithPages(studio.state.project);
+        studio.notify("navigation");
+        onRender();
+      }
+    };
+    box.querySelector("#insp-nav-cta-lbl").oninput = (e) => { if (activeMenu) { activeMenu.cta = activeMenu.cta || {}; activeMenu.cta.label = e.target.value; studio.notify("navigation"); onRender({ skipInspector: true }); } };
+    box.querySelector("#insp-nav-cta-link").onchange = (e) => { if (activeMenu) { activeMenu.cta = activeMenu.cta || {}; activeMenu.cta.linkTo = e.target.value; studio.notify("navigation"); } };
+    box.querySelector("#insp-open-nav-tab").onclick = () => { studio.state.rightTab = "navigation"; onRender(); };
+  }
+
+  const accEl = box.querySelector("#insp-acc-items");
+  if (accEl) {
+    accEl.oninput = (e) => {
+      const parsed = e.target.value.split("\n").filter(Boolean).map(line => {
+        const [title, ...rest] = line.split("|");
+        return { title: (title || "").trim(), body: rest.join("|").trim() };
+      });
+      updateHtmlProp("items", parsed, true);
+    };
+  }
+  bindHtml("#insp-ba-before", "beforeSrc");
+  bindHtml("#insp-ba-after", "afterSrc");
+  bindHtml("#insp-ba-blbl", "beforeLabel");
+  bindHtml("#insp-ba-albl", "afterLabel");
+
+  const carEl = box.querySelector("#insp-car-slides");
+  if (carEl) {
+    carEl.oninput = (e) => {
+      const parsed = e.target.value.split("\n").filter(Boolean).map(line => {
+        const [title, caption, src] = line.split("|").map(s => (s || "").trim());
+        return { title: title || "Slide", caption: caption || "", src: src || "" };
+      });
+      updateHtmlProp("slides", parsed, true);
+    };
+  }
+
+  bindHtml("#insp-prod-title", "title");
+  bindHtml("#insp-prod-price", "price", v => Number(v) || 0);
+  bindHtml("#insp-prod-curr", "currency");
+  bindHtml("#insp-prod-src", "src");
+  bindHtml("#insp-prod-url", "checkoutUrl");
+  const prodVars = box.querySelector("#insp-prod-vars");
+  if (prodVars) {
+    prodVars.oninput = (e) => updateHtmlProp("variants", e.target.value.split(",").map(s => s.trim()).filter(Boolean), true);
+  }
+
+  const globalChk = box.querySelector("#insp-is-global");
+  if (globalChk) {
+    globalChk.onchange = (e) => {
+      updateProp("isGlobal", Boolean(e.target.checked), true);
     };
   }
 

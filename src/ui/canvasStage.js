@@ -13,6 +13,7 @@ import {
   syncLeafChildSize
 } from "../core/schema.js";
 import { computeSmartGuides, snapValue } from "../core/state.js";
+import { showAcornContextMenu } from "./contextMenu.js";
 import { applyHtmlNodeVisual, escapeHtml } from "./renderElement.js";
 
 let lastAcornClick = { id: null, time: 0 };
@@ -95,15 +96,23 @@ export function renderSiteMap(studio, onRender) {
   sm.innerHTML = `
     <div class="sitemap-toolbar">
       <strong style="font-size:13px;">Oak &middot; Site Map (All PAGE Acorns)</strong>
+      <select id="sm-template-select" class="btn" title="Choose a starter template for new pages">
+        <option value="blank">Template: Blank</option>
+        <option value="portfolio">Template: Portfolio Gallery</option>
+        <option value="restaurant">Template: Restaurant Menu</option>
+        <option value="contact">Template: Contact</option>
+      </select>
       <button class="btn primary" id="sm-new-page">+ New Page Acorn</button>
     </div>
     <div class="sitemap-grid" id="sitemap-grid"></div>
   `;
 
   sm.querySelector("#sm-new-page").onclick = () => {
-    const name = prompt("Name for your new Page Acorn (e.g., About):", "About");
+    const tpl = sm.querySelector("#sm-template-select")?.value || "blank";
+    const defaultName = tpl === "portfolio" ? "Portfolio" : tpl === "restaurant" ? "Menu" : tpl === "contact" ? "Contact" : "About";
+    const name = prompt("Name for your new Page Acorn:", defaultName);
     if (!name || !name.trim()) return;
-    studio.createPageAcorn(name);
+    studio.createPageAcorn(name, tpl);
     onRender();
   };
 
@@ -163,6 +172,7 @@ export function renderSiteMap(studio, onRender) {
           <span>${escapeHtml(page.name)}</span>
           <div style="display:flex;align-items:center;gap:4px;">
             <span class="doc-badge">${items.length} acorns</span>
+            <button class="btn sm-dup-btn" style="padding:1px 6px;font-size:10px;" title="Duplicate Page Acorn">Dup</button>
             <button class="btn sm-del-btn" style="padding:1px 6px;font-size:10px;color:#f87171;" title="Delete Page Acorn">&times;</button>
           </div>
         </div>
@@ -171,6 +181,11 @@ export function renderSiteMap(studio, onRender) {
       </div>
     `;
 
+    card.querySelector(".sm-dup-btn").onclick = (e) => {
+      e.stopPropagation();
+      studio.duplicatePageAcorn(page.id);
+      onRender();
+    };
     card.querySelector(".sm-del-btn").onclick = (e) => {
       e.stopPropagation();
       studio.deletePageAcorn(page.id);
@@ -274,9 +289,42 @@ function clearDomGuides() {
 function startInlineEdit(studio, el, layer, onRender) {
   if (!el || !layer) return;
   const target = getLeafHtmlChild(layer) || layer;
+  if (target.type === "nav") {
+    const nav = studio.state.navigation;
+    const menu = nav.menus.find(m => m.id === (target.menuId || nav.activeMenuId)) || nav.menus[0];
+    const brandEl = el.querySelector(".oak-nav-brand-text") || el;
+    brandEl.contentEditable = "true";
+    brandEl.style.cursor = "text";
+    brandEl.style.outline = "2px solid #2563eb";
+    brandEl.focus();
+    const range = document.createRange();
+    range.selectNodeContents(brandEl);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    const finishNav = () => {
+      brandEl.contentEditable = "false";
+      brandEl.style.outline = "";
+      const val = brandEl.textContent.trim();
+      if (menu && val) menu.brandLabel = val;
+      studio.notify("navigation");
+      studio.recordHistory(`Edited ${layer.name} brand`);
+      onRender();
+    };
+    brandEl.onblur = finishNav;
+    brandEl.onkeydown = (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); brandEl.blur(); }
+      if (ev.key === "Escape") { onRender(); }
+    };
+    return;
+  }
+
   const isPlaceholder = PLACEHOLDER_INPUT_TYPES.has(target.type);
   if (target.type === "list") {
     el.textContent = target.text || "Item 1\nItem 2\nItem 3";
+  }
+  if (target.type === "text" || target.type === "quote") {
+    el.textContent = target.text || "";
   }
   el.contentEditable = "true";
   el.style.cursor = "text";
@@ -706,6 +754,17 @@ export function renderCanvasStage(studio, onRender) {
     const renderCtx = { navigation: state.navigation, viewport: state.currentViewport };
     if (leafChild) applyHtmlNodeVisual(el, leafChild, renderCtx);
     else if (layer.type !== "group") applyHtmlNodeVisual(el, layer, renderCtx);
+
+    el.oncontextmenu = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const t = leafChild || layer;
+      const canInline = EDITABLE_TEXT_TYPES.has(t.type);
+      showAcornContextMenu(studio, layer, e.clientX, e.clientY, onRender, {
+        onEditText: canInline ? () => startInlineEdit(studio, el, layer, onRender) : null,
+        onFocus: layer.type === "group" && !leafChild ? () => focusSelectedAcorn(studio, onRender) : null
+      });
+    };
 
     if (!layer.locked && state.activeTool === "select") {
       makeInteractive(studio, el, layer, onRender);

@@ -24,7 +24,8 @@ export const ELEMENT_TYPES = new Set([
   "shape", "circle", "line",
   "image", "video", "audio", "iframe",
   "textbox", "email", "password", "number", "textarea", "checkbox", "radio", "select", "date", "range",
-  "button", "table", "nav"
+  "button", "table", "nav",
+  "accordion", "beforeafter", "carousel", "themetoggle", "product"
 ]);
 
 export const DEFAULT_CONTAINER_LAYOUT = {
@@ -45,7 +46,8 @@ export const UNIT_MODES = ["px", "%", "cqi", "clamp", "dvh"];
 
 export const EDITABLE_TEXT_TYPES = new Set([
   "heading", "text", "navlink", "button", "textbox", "email", "password",
-  "number", "textarea", "quote", "code", "list", "select", "checkbox", "radio", "date"
+  "number", "textarea", "quote", "code", "list", "select", "checkbox", "radio", "date",
+  "nav", "themetoggle"
 ]);
 
 export const PLACEHOLDER_INPUT_TYPES = new Set([
@@ -71,7 +73,7 @@ export function getDefaultElementTemplate(type, fgColor = "#2563eb") {
     shape:    { name: "Div Box",    width: 176, height: 64,  fill: fgColor, stroke: "#94a3b8", radius: 8 },
     circle:   { name: "Circle",     width: 96,  height: 96,  fill: fgColor, stroke: "#3b82f6" },
     line:     { name: "Divider",    width: 320, height: 4,   fill: "#cbd5e1" },
-    image:    { name: "Image",      width: 240, height: 160, src: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop", radius: 12, brightness: 100, contrast: 100, saturate: 100, shadow: true },
+    image:       { name: "Image",         width: 240, height: 160, src: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop", alt: "Artwork image", objectFit: "cover", objectPosition: "50% 50%", onClickAction: "none", caption: "", radius: 12, brightness: 100, contrast: 100, saturate: 100, shadow: true },
     video:    { name: "Video",      width: 320, height: 180, src: "", radius: 8 },
     audio:    { name: "Audio",      width: 272, height: 48,  src: "", radius: 8 },
     iframe:   { name: "Embed",      width: 320, height: 200, src: "", radius: 6 },
@@ -86,8 +88,13 @@ export function getDefaultElementTemplate(type, fgColor = "#2563eb") {
     date:     { name: "Date Picker",width: 192, height: 36,  placeholder: "YYYY-MM-DD" },
     range:    { name: "Slider",     width: 208, height: 28,  fill: fgColor },
     button:   { name: "Button",     width: 144, height: 40,  text: "Get Started", fill: fgColor, color: "#ffffff", radius: 8 },
-    table:    { name: "Table",      width: 320, height: 112, columns: ["Col 1", "Col 2", "Col 3"], rows: [["Cell", "Cell", "Cell"]] },
-    nav:      { name: "Navigation", width: 896, height: 56,  menuId: "nav_main", fill: "#ffffff", color: "#18181b", radius: 8 }
+    table:       { name: "Table",         width: 320, height: 112, columns: ["Col 1", "Col 2", "Col 3"], rows: [["Cell", "Cell", "Cell"]] },
+    nav:         { name: "Navigation",    width: 896, height: 56,  menuId: "nav_main", fill: "#ffffff", color: "#18181b", radius: 8 },
+    accordion:   { name: "Accordion",     width: 360, height: 176, fill: "#ffffff", color: "#18181b", radius: 8, items: [{ title: "Frequently Asked Question 1", body: "Add your detailed answer here." }, { title: "Frequently Asked Question 2", body: "Details expand cleanly on click." }] },
+    beforeafter: { name: "Before / After",width: 360, height: 220, beforeSrc: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop", afterSrc: "https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=500&auto=format&fit=crop", beforeLabel: "Before", afterLabel: "After", radius: 8 },
+    carousel:    { name: "Carousel",      width: 420, height: 240, fill: "#18181b", color: "#ffffff", radius: 10, slides: [{ src: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop", title: "Featured Work", caption: "Landscape Series" }, { src: "https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=500&auto=format&fit=crop", title: "Studio Detail", caption: "2026 Collection" }] },
+    themetoggle: { name: "Theme Toggle",  width: 144, height: 40,  text: "Dark Mode", fill: "#27272a", color: "#f4f4f5", radius: 999 },
+    product:     { name: "Product Card",  width: 256, height: 320, title: "Signed Art Print", price: 48, currency: "$", variants: ["8×10", "12×16", "18×24"], src: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop", checkoutUrl: "", fill: "#ffffff", color: "#18181b", radius: 10 }
   };
   return templates[type] ? structuredClone(templates[type]) : null;
 }

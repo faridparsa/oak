@@ -35,7 +35,9 @@ export function closeResponsiveMapModal() {
 export function openExportModal(studio) {
   const files = compileProjectToStaticFiles(studio.state.project);
   const previewText = files
-    .map(f => `/* === ${f.path} === */\n${f.content}`)
+    .map(f => typeof f.content === "string"
+      ? `/* === ${f.path} === */\n${f.content}`
+      : `/* === ${f.path} (binary asset, ${f.content.byteLength} bytes) === */`)
     .join("\n\n");
   document.getElementById("html-code").textContent = previewText;
   const dlBtn = document.getElementById("btn-download-zip");

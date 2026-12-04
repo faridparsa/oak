@@ -11,6 +11,28 @@ export function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+function isSafeLinkUrl(url) {
+  const s = String(url || "").trim();
+  if (!s) return false;
+  if (s.startsWith("#") || s.startsWith("/") || s.startsWith("./") || s.startsWith("../")) return true;
+  return /^(https?:|mailto:|tel:)/i.test(s);
+}
+
+/**
+ * Safely convert inline markdown-lite (**bold**, *italic*, [label](url)) into HTML
+ * after escaping raw HTML characters.
+ */
+export function formatRichInlineText(rawText) {
+  let safe = escapeHtml(rawText ?? "");
+  safe = safe.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, url) => {
+    if (!isSafeLinkUrl(url)) return label;
+    return `<a href="${url}" style="color:inherit;text-decoration:underline;">${label}</a>`;
+  });
+  safe = safe.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  safe = safe.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+  return safe;
+}
+
 const SHADOW_MAP = {
   none: "none",
   sm: "0 2px 8px rgba(0,0,0,0.1)",
@@ -68,8 +90,8 @@ function renderNavVisual(targetEl, node, ctx = {}) {
     ? items.slice(0, menu.mobileMode === "bottom-tabs" ? 4 : 2)
     : items;
   const overflowBadge = isMobile && !isVertical
-    ? (menu.mobileMode === "hamburger"
-      ? `<span style="padding:3px 7px;border:1px solid #cbd5e1;border-radius:5px;font-size:12px;">&#9776;</span>`
+    ? (menu.mobileMode === "drawer" || menu.mobileMode === "hamburger"
+      ? `<span style="padding:3px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;">&#9776;</span>`
       : menu.mobileMode === "bottom-tabs"
         ? `<span style="font-size:10px;color:#2563eb;font-weight:600;">Tabs</span>`
         : `<span style="padding:2px 7px;border:1px solid #cbd5e1;border-radius:999px;font-size:12px;font-weight:700;">&middot;&middot;&middot;</span>`)
@@ -85,7 +107,7 @@ function renderNavVisual(targetEl, node, ctx = {}) {
     : "";
 
   targetEl.innerHTML = `
-    <span style="font-weight:700;font-size:${Math.max(13, (node.fontSize || 13) + 1)}px;color:${fg};white-space:nowrap;">${escapeHtml(menu.brandLabel || "oak Site")}</span>
+    <span class="oak-nav-brand-text" style="font-weight:700;font-size:${Math.max(13, (node.fontSize || 13) + 1)}px;color:${fg};white-space:nowrap;">${escapeHtml(menu.brandLabel || "oak Site")}</span>
     <div style="display:flex;flex-direction:${isVertical ? "column" : "row"};align-items:${isVertical ? "flex-start" : "center"};gap:${isVertical ? "8px" : "14px"};flex:1;justify-content:${isVertical ? "flex-start" : "center"};overflow:hidden;">
       ${linksHtml}
       ${overflowBadge}
@@ -116,15 +138,18 @@ export function applyHtmlNodeVisual(targetEl, node, ctx = {}) {
     targetEl.style.fontWeight = node.fontWeight || "700";
     targetEl.style.color = node.color || "#18181b";
     targetEl.style.lineHeight = String(node.lineHeight || 1.2);
-  } else if (node.type === "text" || node.type === "navlink") {
+  } else if (node.type === "text") {
+    targetEl.innerHTML = formatRichInlineText(node.text || "");
+    targetEl.style.fontSize = (node.fontSize || 16) + "px";
+    targetEl.style.fontWeight = node.fontWeight || "400";
+    targetEl.style.color = node.color || "#18181b";
+  } else if (node.type === "navlink") {
     targetEl.textContent = node.text || "";
     targetEl.style.fontSize = (node.fontSize || 16) + "px";
     targetEl.style.fontWeight = node.fontWeight || "400";
     targetEl.style.color = node.color || "#18181b";
-    if (node.type === "navlink") {
-      targetEl.style.textDecoration = "underline";
-      targetEl.style.textUnderlineOffset = "4px";
-    }
+    targetEl.style.textDecoration = "underline";
+    targetEl.style.textUnderlineOffset = "4px";
   } else if (node.type === "list") {
     const items = (node.text || "Item 1\nItem 2\nItem 3").split("\n").filter(Boolean);
     targetEl.style.fontSize = (node.fontSize || 14) + "px";
@@ -137,7 +162,7 @@ export function applyHtmlNodeVisual(targetEl, node, ctx = {}) {
     targetEl.style.padding = "6px 12px";
     targetEl.style.fontStyle = "italic";
     targetEl.style.background = "#f8fafc";
-    targetEl.textContent = node.text || "A meaningful quote...";
+    targetEl.innerHTML = formatRichInlineText(node.text || "A meaningful quote...");
   } else if (node.type === "code") {
     targetEl.style.fontFamily = node.fontFamily || "ui-monospace, SFMono-Regular, Menlo, monospace";
     targetEl.style.fontSize = (node.fontSize || 12) + "px";
@@ -151,7 +176,7 @@ export function applyHtmlNodeVisual(targetEl, node, ctx = {}) {
     targetEl.style.backgroundImage = `url('${node.src || ""}')`;
     targetEl.style.backgroundSize = node.objectFit === "contain" ? "contain" : (node.objectFit === "fill" ? "100% 100%" : "cover");
     targetEl.style.backgroundRepeat = "no-repeat";
-    targetEl.style.backgroundPosition = "50% 50%";
+    targetEl.style.backgroundPosition = node.objectPosition || "50% 50%";
     targetEl.style.borderRadius = (node.radius || 0) + "px";
     targetEl.style.filter = `brightness(${node.brightness ?? 100}%) contrast(${node.contrast ?? 100}%) saturate(${node.saturate ?? 100}%)`;
     if (node.shadow) targetEl.style.boxShadow = "0 12px 28px rgba(0,0,0,0.18)";
@@ -248,6 +273,78 @@ export function applyHtmlNodeVisual(targetEl, node, ctx = {}) {
     const cols = node.columns || ["Col 1", "Col 2", "Col 3"];
     const rows = node.rows || [["Cell", "Cell", "Cell"]];
     targetEl.innerHTML = `<table style="width:100%;height:100%;border-collapse:collapse;font-size:11px;color:#334155;"><tr>${cols.map(h => `<th style="border:1px solid #e2e8f0;background:#f8fafc;padding:4px 8px;text-align:left;">${escapeHtml(h)}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(cell => `<td style="border:1px solid #e2e8f0;padding:4px 8px;">${escapeHtml(cell)}</td>`).join("")}</tr>`).join("")}</table>`;
+  } else if (node.type === "accordion") {
+    const items = Array.isArray(node.items) ? node.items : [];
+    targetEl.style.background = node.fill || "#ffffff";
+    targetEl.style.color = node.color || "#18181b";
+    targetEl.style.border = "1px solid #cbd5e1";
+    targetEl.style.borderRadius = (node.radius ?? 8) + "px";
+    targetEl.style.overflow = "hidden";
+    targetEl.style.padding = "6px 10px";
+    targetEl.innerHTML = items.map((it, idx) => `
+      <div style="border-bottom:${idx < items.length - 1 ? "1px solid #e2e8f0" : "none"};padding:6px 0;">
+        <div style="display:flex;justify-content:space-between;font-weight:600;font-size:12px;"><span>${escapeHtml(it.title)}</span><span>&#9662;</span></div>
+        ${idx === 0 ? `<div style="font-size:11px;color:#64748b;margin-top:3px;">${escapeHtml(it.body)}</div>` : ""}
+      </div>
+    `).join("");
+  } else if (node.type === "beforeafter") {
+    targetEl.style.borderRadius = (node.radius ?? 8) + "px";
+    targetEl.style.overflow = "hidden";
+    targetEl.style.border = "1px solid #cbd5e1";
+    targetEl.style.position = "relative";
+    targetEl.innerHTML = `
+      <div style="position:absolute;inset:0;background:url('${escapeHtml(node.afterSrc || "")}') center/cover no-repeat;"></div>
+      <div style="position:absolute;inset:0 50% 0 0;background:url('${escapeHtml(node.beforeSrc || "")}') center/cover no-repeat;border-right:2px solid #fff;"></div>
+      <span style="position:absolute;left:8px;top:8px;background:rgba(0,0,0,0.65);color:#fff;font-size:10px;padding:2px 6px;border-radius:4px;">${escapeHtml(node.beforeLabel || "Before")}</span>
+      <span style="position:absolute;right:8px;top:8px;background:rgba(0,0,0,0.65);color:#fff;font-size:10px;padding:2px 6px;border-radius:4px;">${escapeHtml(node.afterLabel || "After")}</span>
+    `;
+  } else if (node.type === "carousel") {
+    const first = (node.slides && node.slides[0]) || { src: "", title: "Slide 1", caption: "" };
+    targetEl.style.borderRadius = (node.radius ?? 10) + "px";
+    targetEl.style.overflow = "hidden";
+    targetEl.style.background = node.fill || "#18181b";
+    targetEl.style.color = node.color || "#ffffff";
+    targetEl.innerHTML = `
+      <div style="width:100%;height:100%;background:url('${escapeHtml(first.src || "")}') center/cover no-repeat;position:relative;display:flex;align-items:flex-end;">
+        <div style="width:100%;background:linear-gradient(transparent,rgba(0,0,0,0.72));padding:10px 12px;">
+          <div style="font-weight:700;font-size:13px;">${escapeHtml(first.title || "Slide")}</div>
+          <div style="font-size:11px;opacity:0.85;">${escapeHtml(first.caption || "")}</div>
+        </div>
+        <span style="position:absolute;left:8px;top:50%;transform:translateY(-50%);background:rgba(0,0,0,0.5);color:#fff;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;">&lsaquo;</span>
+        <span style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:rgba(0,0,0,0.5);color:#fff;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;">&rsaquo;</span>
+      </div>
+    `;
+  } else if (node.type === "themetoggle") {
+    targetEl.style.background = node.fill || "#27272a";
+    targetEl.style.color = node.color || "#f4f4f5";
+    targetEl.style.borderRadius = (node.radius ?? 999) + "px";
+    targetEl.style.display = "flex";
+    targetEl.style.alignItems = "center";
+    targetEl.style.justifyContent = "center";
+    targetEl.style.gap = "6px";
+    targetEl.style.fontSize = (node.fontSize || 12) + "px";
+    targetEl.style.fontWeight = "600";
+    targetEl.innerHTML = `<span>&#9790;</span><span>${escapeHtml(node.text || "Dark Mode")}</span>`;
+  } else if (node.type === "product") {
+    const variants = Array.isArray(node.variants) ? node.variants : [];
+    targetEl.style.background = node.fill || "#ffffff";
+    targetEl.style.color = node.color || "#18181b";
+    targetEl.style.border = "1px solid #e2e8f0";
+    targetEl.style.borderRadius = (node.radius ?? 10) + "px";
+    targetEl.style.overflow = "hidden";
+    targetEl.style.display = "flex";
+    targetEl.style.flexDirection = "column";
+    targetEl.innerHTML = `
+      <div style="flex:1;min-height:100px;background:url('${escapeHtml(node.src || "")}') center/cover no-repeat;"></div>
+      <div style="padding:10px;display:flex;flex-direction:column;gap:5px;">
+        <div style="display:flex;justify-content:space-between;font-weight:700;font-size:13px;">
+          <span>${escapeHtml(node.title || "Product")}</span>
+          <span>${escapeHtml(node.currency || "$")}${Number(node.price ?? 0)}</span>
+        </div>
+        ${variants.length ? `<div style="font-size:10.5px;color:#64748b;">${variants.map(v => escapeHtml(v)).join(" · ")}</div>` : ""}
+        <div style="background:#2563eb;color:#fff;text-align:center;padding:6px;border-radius:6px;font-size:11.5px;font-weight:600;">Add to Bag</div>
+      </div>
+    `;
   }
 
   applySharedBoxAndTypography(targetEl, node);

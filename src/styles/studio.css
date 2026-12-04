@@ -562,3 +562,60 @@ details.insp-section[open] summary::after {
   overflow: hidden;
   font-family: inherit;
 }
+
+.oak-ctx-menu {
+  position: fixed;
+  z-index: 200;
+  min-width: 196px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-light);
+  border-radius: 9px;
+  padding: 5px;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.oak-ctx-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.oak-ctx-item:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.oak-ctx-item:disabled { opacity: 0.4; cursor: not-allowed; }
+.oak-ctx-item.danger { color: #f87171; }
+.oak-ctx-item.danger:hover:not(:disabled) { background: #dc2626; color: #fff; }
+.oak-ctx-key { font-size: 10px; opacity: 0.7; }
+.oak-ctx-sep { height: 1px; background: var(--border); margin: 3px 4px; }
+.oak-ctx-sublabel { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); padding: 2px 8px; }
+.oak-ctx-order-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px; padding: 2px 4px; }
+.oak-ctx-order-btn {
+  background: var(--bg-app);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  border-radius: 4px;
+  padding: 3px 5px;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.oak-ctx-order-btn:hover { background: var(--bg-elevated); color: var(--text); }
+
+.nav-warn-badge {
+  background: rgba(234, 179, 8, 0.14);
+  border: 1px solid rgba(234, 179, 8, 0.45);
+  color: #fde68a;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 11px;
+  margin-bottom: 8px;
+}

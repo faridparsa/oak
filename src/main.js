@@ -502,6 +502,14 @@ function wireControls() {
       renderAll();
       return;
     }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
+      if (studio.state.focusStack.length > 0 && studio.state.selectedIds.length === 1) {
+        e.preventDefault();
+        studio.duplicateSelected();
+        renderAll();
+      }
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
       if (e.shiftKey) studio.jumpHistory(studio.state.historyIdx + 1);

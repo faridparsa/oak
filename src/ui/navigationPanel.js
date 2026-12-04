@@ -1,4 +1,4 @@
-import { createId } from "../core/schema.js";
+import { createId, syncAutoMenusWithPages } from "../core/schema.js";
 import { escapeHtml } from "./renderElement.js";
 
 /**
@@ -78,8 +78,8 @@ export function renderNavigationPanel(studio, onRender) {
       <div class="prop-field">
         <label>Mobile Collapse</label>
         <select id="nav-mobile-mode">
+          <option value="drawer" ${menu.mobileMode === "drawer" ? "selected" : ""}>Slide-in Drawer (&equiv;)</option>
           <option value="dots" ${menu.mobileMode === "dots" ? "selected" : ""}>Three-Dots (&ctdot;) / Priority+</option>
-          <option value="hamburger" ${menu.mobileMode === "hamburger" ? "selected" : ""}>Hamburger Drawer (&equiv;)</option>
           <option value="bottom-tabs" ${menu.mobileMode === "bottom-tabs" ? "selected" : ""}>Bottom Tab Bar</option>
         </select>
       </div>
@@ -87,8 +87,9 @@ export function renderNavigationPanel(studio, onRender) {
         <label>Brand Label</label>
         <input id="nav-brand" value="${escapeHtml(menu.brandLabel || "")}">
       </div>
-      <div class="prop-field" style="justify-content:flex-end;">
-        <label class="prop-check"><input type="checkbox" id="nav-sticky" ${menu.sticky ? "checked" : ""}> Sticky Position</label>
+      <div class="prop-field" style="justify-content:flex-end;gap:6px;">
+        <label class="prop-check"><input type="checkbox" id="nav-sticky" ${menu.sticky ? "checked" : ""}> Sticky Header</label>
+        <label class="prop-check"><input type="checkbox" id="nav-autosync" ${menu.autoSyncPages ? "checked" : ""}> Auto-sync with Pages</label>
       </div>
       <div class="prop-field">
         <label>CTA Label</label>
@@ -99,6 +100,10 @@ export function renderNavigationPanel(studio, onRender) {
         <select id="nav-cta-link">${pageOptions(menu.cta?.linkTo || "")}</select>
       </div>
     </div>
+
+    ${menu.orientation === "horizontal" && menu.items.length > 6
+      ? `<div class="nav-warn-badge">&#9888; ${menu.items.length} links in horizontal menu may crowd smaller screens (6 or fewer recommended).</div>`
+      : ""}
 
     <div class="panel-header" style="margin-top:8px;">
       <h3>Menu Items (${menu.items.length})</h3>
@@ -146,6 +151,11 @@ export function renderNavigationPanel(studio, onRender) {
   pane.querySelector("#nav-mobile-mode").onchange = (e) => { menu.mobileMode = e.target.value; saveNav(true); };
   pane.querySelector("#nav-brand").oninput = (e) => { menu.brandLabel = e.target.value; saveNav(false); };
   pane.querySelector("#nav-sticky").onchange = (e) => { menu.sticky = Boolean(e.target.checked); saveNav(false); };
+  pane.querySelector("#nav-autosync").onchange = (e) => {
+    menu.autoSyncPages = Boolean(e.target.checked);
+    if (menu.autoSyncPages) syncAutoMenusWithPages(studio.state.project);
+    saveNav(true);
+  };
   pane.querySelector("#nav-cta-label").oninput = (e) => { menu.cta = menu.cta || {}; menu.cta.label = e.target.value; saveNav(false); };
   pane.querySelector("#nav-cta-link").onchange = (e) => { menu.cta = menu.cta || {}; menu.cta.linkTo = e.target.value; saveNav(false); };
 

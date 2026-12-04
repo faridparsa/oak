@@ -6,6 +6,17 @@ Meaningful changes only. Keep entries chronological; do not rewrite old history.
 
 ## 2026-12-03
 
+### Added (FEATURE-006)
+- Added floating right-click context menu (`src/ui/contextMenu.js`) on canvas Acorns and `Acorns` left tree rows (`Rename`/`Edit Text`, `Focus Inside`, `Duplicate` + `Cmd/Ctrl+D`, `Group`/`Ungroup`, `Copy Style`/`Paste Style`, `Order`, `Lock`/`Unlock`, `Hide`/`Show`, `Delete`).
+- Overhauled Navigation (`src/core/schema.js`, `src/ui/navigationPanel.js`, `src/ui/inspector.js`, `src/compiler/staticExporter.js`, `src/compiler/previewBuilder.js`): added `autoSyncPages`, horizontal `>6` items warning badge (`.nav-warn-badge`), `aria-current="page"` / `.is-active`, click-to-open dropdowns (`Escape`/outside click), `scroll-padding-top: 5rem` on `:root` when sticky, accessible slide-in `drawer` (`>= 44px` tap targets), and direct `nav` Acorn inline `brandLabel` editing + Inspector controls.
+- Added Tier A capabilities: Image Lightbox gallery (`onClickAction: "lightbox"`, `caption`), Asymmetrical Masonry layout (`layout.mode: "masonry"`, `column-count` + `break-inside: avoid`), Hover Effects & Scroll Reveal (`IntersectionObserver`), Working Static `<form>` wrapper & inline validation, `assets/` `data:` URI bundler (`Uint8Array` ZIP output), Image Focal Point (`objectPosition`) & safe rich inline text (`formatRichInlineText`), Global Master Header/Footer (`isGlobal`), Duplicate PAGE + starter templates (`Blank`, `Portfolio Gallery`, `Restaurant Menu`, `Contact`), and Per-PAGE SEO metadata + `sitemap.xml`.
+- Added Tier B interactive widgets (`accordion`, `beforeafter`, `carousel`, `themetoggle`, `product` + Shopping Bag Drawer) across `#fly-widgets`, `src/ui/renderElement.js`, `src/ui/inspector.js`, `src/compiler/previewBuilder.js`, and `src/compiler/staticExporter.js`.
+- Added `tests/feature-006-ux-widgets-nav.test.js` (`30/30` total tests passing; inline `buildPreviewTabHtml()` `<script>` and all `src/**/*.js` syntax verified).
+
+### Fixed (FEATURE-006)
+- Updated `previewBuilder.js` `layoutPageAcorns()` to fall back to a page's `normal` VIEW (with a dismissible `#pv-fallback` banner) when a target viewport has zero children, ensuring freshly loaded/imported `.oak` files render immediately in `PREVIEW`.
+- Updated `ensureProjectNavigation()` (`src/core/schema.js`) to normalize menu objects in-place so live references remain synchronized during `syncAutoMenusWithPages()`.
+
 ### Added (FEATURE-005)
 - Added Container Acorn `layout` (`freeform`, `flex-row`, `flex-col`, `grid`, `padding`, `gap`, `alignItems`, `justifyContent`, `gridCols`) and child `sizing` (`widthMode`: `fixed` | `fill` | `percent` | `cqi`, `heightMode`: `fixed` | `fill` | `dvh`) with live recursive `reflowContainerChildren()` in `setAcornBox()`, `makeResizable()`, `makeScopeResizable()`, and `updateAcornProp()`.
 - Converted Right Panel into `Properties | Navigation` tabs with collapsible sections (`Layout & Units`, `Typography & Color`, `Box & Effects`, `HTML Attributes & Sync`) and cross-`VIEW` propagation for all non-layout CSS/HTML properties (`src/ui/inspector.js`, `src/core/state.js`).

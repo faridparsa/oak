@@ -17,17 +17,44 @@ export function buildPreviewTabHtml(project, startPageId = null) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>oak Live Preview</title>
   <style>
+    :root { --oak-bg: #ffffff; --oak-fg: #18181b; --oak-surface: #f8fafc; --oak-border: #e2e8f0; }
+    :root.oak-dark { --oak-bg: #0f172a; --oak-fg: #f8fafc; --oak-surface: #1e293b; --oak-border: #334155; }
+    :root.oak-has-sticky { scroll-padding-top: 5rem; }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; background: #ffffff; color: #18181b; min-height: 100vh; width: 100%; overflow-x: hidden; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; background: var(--oak-bg); color: var(--oak-fg); min-height: 100vh; width: 100%; overflow-x: hidden; transition: background 0.2s, color 0.2s; }
     .pv-bar { width: 100%; background: #18181b; color: #f4f4f5; padding: 8px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; top: 0; z-index: 100; border-bottom: 1px solid #27272a; }
     .pv-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .pv-pill { border: 1px solid #3f3f46; background: #27272a; color: #e4e4e7; padding: 5px 11px; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; }
     .pv-pill:hover { background: #3f3f46; }
     .pv-pill.active { background: #2563eb; border-color: #3b82f6; color: #fff; }
     .pv-url { font-size: 12px; color: #a1a1aa; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .pv-stage { position: relative; width: 100%; min-height: calc(100vh - 44px); background: #ffffff; overflow-x: hidden; container-type: inline-size; }
-    .pv-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #18181b; color: #fff; padding: 9px 18px; border-radius: 999px; font-size: 12.5px; font-weight: 500; box-shadow: 0 10px 28px rgba(0,0,0,0.35); display: none; z-index: 200; }
+    .pv-fallback { display: none; align-items: center; justify-content: space-between; gap: 10px; background: #fef9c3; color: #713f12; border-bottom: 1px solid #fde047; padding: 6px 16px; font-size: 12px; }
+    .pv-fallback.show { display: flex; }
+    .pv-stage { position: relative; width: 100%; min-height: calc(100vh - 44px); background: var(--oak-bg); overflow-x: hidden; container-type: inline-size; }
+    .pv-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #18181b; color: #fff; padding: 9px 18px; border-radius: 999px; font-size: 12.5px; font-weight: 500; box-shadow: 0 10px 28px rgba(0,0,0,0.35); display: none; z-index: 260; }
     .pv-toast.show { display: block; }
+    .oak-hover-lift { transition: transform 0.2s ease, box-shadow 0.2s ease; }
+    .oak-hover-lift:hover { transform: translateY(-4px); box-shadow: 0 14px 28px rgba(0,0,0,0.14); }
+    .oak-hover-zoom { transition: transform 0.22s ease; }
+    .oak-hover-zoom:hover { transform: scale(1.03); }
+    .oak-hover-fade { transition: opacity 0.2s ease; }
+    .oak-hover-fade:hover { opacity: 0.82 !important; }
+    .oak-hover-border { transition: border-color 0.2s ease; }
+    .oak-hover-border:hover { border-color: #3b82f6 !important; }
+    [data-oak-reveal] { opacity: 0; transition: opacity 0.45s ease, transform 0.45s ease; }
+    [data-oak-reveal="fade-up"] { transform: translateY(18px); }
+    [data-oak-reveal="slide-left"] { transform: translateX(22px); }
+    [data-oak-reveal].is-revealed { opacity: 1; transform: none; }
+    .oak-nav-link.is-active { color: #2563eb !important; font-weight: 700 !important; text-decoration: underline; text-underline-offset: 4px; }
+    .oak-lightbox { position: fixed; inset: 0; background: rgba(9,9,11,0.92); z-index: 300; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 12px; padding: 24px; color: #fff; }
+    .oak-lightbox.open { display: flex; }
+    .oak-lightbox img { max-width: 90vw; max-height: 76vh; border-radius: 8px; object-fit: contain; }
+    .oak-drawer-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 240; display: none; }
+    .oak-drawer-backdrop.open { display: block; }
+    .oak-bag-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 320px; max-width: 90vw; background: var(--oak-bg); color: var(--oak-fg); border-left: 1px solid var(--oak-border); z-index: 250; transform: translateX(100%); transition: transform 0.22s ease; display: flex; flex-direction: column; padding: 16px; gap: 12px; box-shadow: -12px 0 32px rgba(0,0,0,0.2); }
+    .oak-bag-drawer.open { transform: translateX(0); }
+    .oak-nav-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 280px; max-width: 85vw; background: var(--oak-bg); color: var(--oak-fg); border-left: 1px solid var(--oak-border); z-index: 250; transform: translateX(100%); transition: transform 0.22s ease; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .oak-nav-drawer.open { transform: translateX(0); }
   </style>
 </head>
 <body>
@@ -35,11 +62,32 @@ export function buildPreviewTabHtml(project, startPageId = null) {
     <div class="pv-pills" id="pv-pills"></div>
     <div class="pv-url" id="pv-url"></div>
   </div>
+  <div class="pv-fallback" id="pv-fallback">
+    <span id="pv-fallback-msg"></span>
+    <button type="button" id="pv-fallback-close" style="border:1px solid #ca8a04;background:#fef08a;color:#713f12;border-radius:4px;padding:2px 8px;cursor:pointer;font-size:11px;">Dismiss</button>
+  </div>
   <div class="pv-stage" id="pv-stage"></div>
   <div class="pv-toast" id="pv-toast"></div>
+  <div class="oak-lightbox" id="oak-lightbox" role="dialog" aria-modal="true" aria-label="Image Lightbox">
+    <button type="button" id="oak-lb-close" style="position:absolute;top:16px;right:20px;background:#27272a;color:#fff;border:1px solid #52525b;border-radius:6px;padding:6px 12px;cursor:pointer;">Close (Esc)</button>
+    <div style="display:flex;align-items:center;gap:16px;">
+      <button type="button" id="oak-lb-prev" style="background:#27272a;color:#fff;border:1px solid #52525b;border-radius:999px;width:40px;height:40px;cursor:pointer;font-size:18px;">&lsaquo;</button>
+      <img id="oak-lb-img" alt="" />
+      <button type="button" id="oak-lb-next" style="background:#27272a;color:#fff;border:1px solid #52525b;border-radius:999px;width:40px;height:40px;cursor:pointer;font-size:18px;">&rsaquo;</button>
+    </div>
+    <div id="oak-lb-caption" style="font-size:13px;color:#e4e4e7;"></div>
+  </div>
+  <div class="oak-drawer-backdrop" id="oak-drawer-backdrop"></div>
+  <aside class="oak-nav-drawer" id="oak-nav-drawer" role="dialog" aria-label="Mobile Navigation"></aside>
+  <aside class="oak-bag-drawer" id="oak-bag-drawer" role="dialog" aria-label="Shopping Bag"></aside>
   <script>
     const DATA = ${payload};
     let currentPageId = DATA.startId;
+    let dismissedFallback = false;
+    let lightboxItems = [];
+    let lightboxIndex = 0;
+    const bagItems = [];
+
     function showToast(msg) {
       const t = document.getElementById("pv-toast");
       t.textContent = msg;
@@ -47,11 +95,74 @@ export function buildPreviewTabHtml(project, startPageId = null) {
       clearTimeout(t._timer);
       t._timer = setTimeout(() => t.classList.remove("show"), 2600);
     }
+    function escapeHtml(str) {
+      return String(str == null ? "" : str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+    function formatRich(raw) {
+      let s = escapeHtml(raw || "");
+      s = s.replace(/\\[([^\\]]+)\\]\\(([^)\\s]+)\\)/g, function (_, lbl, url) {
+        if (!/^(https?:|mailto:|tel:|#|\\/|\\.\\/|\\.\\.\\/)/i.test(url)) return lbl;
+        return '<a href="' + url + '" style="color:inherit;text-decoration:underline;">' + lbl + '</a>';
+      });
+      s = s.replace(/\\*\\*([^*]+)\\*\\*/g, "<strong>$1</strong>");
+      s = s.replace(/\\*([^*]+)\\*/g, "<em>$1</em>");
+      return s;
+    }
     function activeVpKey(w) {
       if (w <= 640) return "mobile";
       if (w < 1120) return "normal";
       if (w < 1360) return "wide";
       return "xwide";
+    }
+    function closeAllDrawers() {
+      document.getElementById("oak-drawer-backdrop").classList.remove("open");
+      document.getElementById("oak-nav-drawer").classList.remove("open");
+      document.getElementById("oak-bag-drawer").classList.remove("open");
+    }
+    function openLightbox(idx) {
+      if (!lightboxItems.length) return;
+      lightboxIndex = (idx + lightboxItems.length) % lightboxItems.length;
+      const item = lightboxItems[lightboxIndex];
+      const img = document.getElementById("oak-lb-img");
+      img.src = item.src;
+      img.alt = item.alt || item.caption || "Artwork";
+      document.getElementById("oak-lb-caption").textContent = item.caption || "";
+      document.getElementById("oak-lightbox").classList.add("open");
+    }
+    function renderBagDrawer() {
+      const drawer = document.getElementById("oak-bag-drawer");
+      let total = 0;
+      const rows = bagItems.map((it, idx) => {
+        total += it.price * it.qty;
+        return '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--oak-border);padding:8px 0;gap:8px;">' +
+          '<div><div style="font-weight:600;font-size:13px;">' + escapeHtml(it.title) + '</div><div style="font-size:11px;opacity:0.75;">' + escapeHtml(it.variant || "") + ' · ' + escapeHtml(it.currency) + it.price + '</div></div>' +
+          '<div style="display:flex;align-items:center;gap:4px;">' +
+          '<button type="button" data-bag-dec="' + idx + '" style="width:24px;height:24px;cursor:pointer;">-</button>' +
+          '<span>' + it.qty + '</span>' +
+          '<button type="button" data-bag-inc="' + idx + '" style="width:24px;height:24px;cursor:pointer;">+</button>' +
+          '</div></div>';
+      }).join("");
+      const firstCheckout = bagItems.find(b => b.checkoutUrl)?.checkoutUrl || "";
+      drawer.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;"><strong>Your Bag (' + bagItems.reduce((s, b) => s + b.qty, 0) + ')</strong><button type="button" id="oak-bag-close" style="cursor:pointer;">Close</button></div>' +
+        '<div style="flex:1;overflow:auto;">' + (rows || '<p style="opacity:0.7;font-size:12px;">Your bag is empty.</p>') + '</div>' +
+        '<div style="border-top:1px solid var(--oak-border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">' +
+        '<div style="display:flex;justify-content:space-between;font-weight:700;"><span>Subtotal</span><span>$' + total.toFixed(2) + '</span></div>' +
+        (firstCheckout ? '<a href="' + escapeHtml(firstCheckout) + '" target="_blank" rel="noopener" style="background:#2563eb;color:#fff;text-align:center;padding:9px;border-radius:6px;text-decoration:none;font-weight:600;">Proceed to Checkout</a>' : '<button type="button" id="oak-bag-inquiry" style="background:#2563eb;color:#fff;border:none;padding:9px;border-radius:6px;font-weight:600;cursor:pointer;">Submit Order Inquiry</button>') +
+        '</div>';
+      drawer.querySelector("#oak-bag-close").onclick = closeAllDrawers;
+      drawer.querySelectorAll("[data-bag-dec]").forEach(b => {
+        b.onclick = () => {
+          const i = Number(b.getAttribute("data-bag-dec"));
+          bagItems[i].qty -= 1;
+          if (bagItems[i].qty <= 0) bagItems.splice(i, 1);
+          renderBagDrawer();
+        };
+      });
+      drawer.querySelectorAll("[data-bag-inc]").forEach(b => {
+        b.onclick = () => { bagItems[Number(b.getAttribute("data-bag-inc"))].qty += 1; renderBagDrawer(); };
+      });
+      const inqBtn = drawer.querySelector("#oak-bag-inquiry");
+      if (inqBtn) inqBtn.onclick = () => { bagItems.length = 0; closeAllDrawers(); showToast("Order inquiry prepared!"); };
     }
     function applyBoxEffects(el, node) {
       if (node.fontFamily) el.style.fontFamily = node.fontFamily;
@@ -63,15 +174,30 @@ export function buildPreviewTabHtml(project, startPageId = null) {
       const sh = { sm: "0 2px 8px rgba(0,0,0,0.1)", md: "0 8px 20px rgba(0,0,0,0.16)", lg: "0 16px 36px rgba(0,0,0,0.22)" };
       if (node.boxShadow && sh[node.boxShadow]) el.style.boxShadow = sh[node.boxShadow];
     }
+    function openNavDrawer(menu) {
+      const drawer = document.getElementById("oak-nav-drawer");
+      drawer.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;"><strong>' + escapeHtml(menu.brandLabel || "Menu") + '</strong><button type="button" id="oak-nd-close" style="min-width:44px;min-height:44px;cursor:pointer;">&times;</button></div>' +
+        '<div style="display:flex;flex-direction:column;gap:6px;">' + (menu.items || []).map((it, idx) => '<a href="' + escapeHtml(it.href || "#") + '" data-nd-idx="' + idx + '" style="min-height:44px;display:flex;align-items:center;padding:8px 10px;border-radius:6px;text-decoration:none;color:inherit;font-weight:' + (it.linkTo === currentPageId ? '700' : '500') + ';background:' + (it.linkTo === currentPageId ? 'rgba(37,99,235,0.12)' : 'transparent') + ';">' + escapeHtml(it.label) + '</a>').join("") + '</div>';
+      drawer.querySelector("#oak-nd-close").onclick = closeAllDrawers;
+      drawer.querySelectorAll("[data-nd-idx]").forEach(a => {
+        a.onclick = (e) => {
+          const it = menu.items[Number(a.getAttribute("data-nd-idx"))];
+          if (it && it.linkTo) { e.preventDefault(); closeAllDrawers(); renderPage(it.linkTo); }
+        };
+      });
+      document.getElementById("oak-drawer-backdrop").classList.add("open");
+      drawer.classList.add("open");
+    }
     function buildNavNode(el, node, pageW) {
       const menus = DATA.navigation?.menus || [];
       const menu = menus.find(m => m.id === (node.menuId || DATA.navigation?.activeMenuId)) || menus[0] || { brandLabel: "oak Site", orientation: "horizontal", mobileMode: "dots", items: [] };
       const isVertical = menu.orientation === "vertical";
       const isMobile = pageW <= 640;
-      el.style.background = node.fill || "#ffffff";
-      el.style.color = node.color || "#18181b";
+      if (menu.sticky) document.documentElement.classList.add("oak-has-sticky");
+      el.style.background = node.fill || "var(--oak-bg)";
+      el.style.color = node.color || "var(--oak-fg)";
       el.style.borderRadius = (node.radius ?? 8) + "px";
-      el.style.border = "1px solid #e2e8f0";
+      el.style.border = "1px solid var(--oak-border)";
       el.style.display = "flex";
       el.style.flexDirection = isVertical ? "column" : "row";
       el.style.alignItems = isVertical ? "stretch" : "center";
@@ -89,21 +215,47 @@ export function buildPreviewTabHtml(project, startPageId = null) {
       const items = menu.items || [];
       const shown = (isMobile && !isVertical && menu.mobileMode !== "bottom-tabs") ? items.slice(0, 2) : items;
       shown.forEach(it => {
+        const wrap = document.createElement("div");
+        wrap.style.position = "relative";
         const a = document.createElement("a");
+        const isCurrent = it.linkTo && it.linkTo === currentPageId;
+        a.className = "oak-nav-link" + (isCurrent ? " is-active" : "");
+        if (isCurrent) a.setAttribute("aria-current", "page");
         a.textContent = it.label + (it.children && it.children.length ? " ▾" : "");
         a.href = it.href || "#";
-        a.style.cssText = "color:inherit;text-decoration:none;font-size:" + (node.fontSize || 13) + "px;font-weight:" + (node.fontWeight || "500") + ";cursor:pointer;";
+        a.style.cssText = "color:inherit;text-decoration:none;font-size:" + (node.fontSize || 13) + "px;font-weight:" + (node.fontWeight || "500") + ";cursor:pointer;min-height:44px;display:inline-flex;align-items:center;";
         a.onclick = (ev) => {
+          if (it.children && it.children.length) {
+            ev.preventDefault();
+            const sub = wrap.querySelector(".pv-sub");
+            if (sub) sub.style.display = sub.style.display === "block" ? "none" : "block";
+            return;
+          }
           if (it.linkTo) { ev.preventDefault(); renderPage(it.linkTo); }
         };
-        listWrap.appendChild(a);
+        wrap.appendChild(a);
+        if (it.children && it.children.length) {
+          const sub = document.createElement("div");
+          sub.className = "pv-sub";
+          sub.style.cssText = "display:none;position:absolute;top:100%;left:0;background:var(--oak-bg);border:1px solid var(--oak-border);border-radius:6px;padding:4px;min-width:140px;z-index:80;box-shadow:0 8px 20px rgba(0,0,0,0.14);";
+          it.children.forEach(ch => {
+            const sa = document.createElement("a");
+            sa.textContent = ch.label;
+            sa.href = ch.href || "#";
+            sa.style.cssText = "display:block;padding:6px 8px;color:inherit;text-decoration:none;font-size:12px;border-radius:4px;";
+            sa.onclick = (ev) => { if (ch.linkTo) { ev.preventDefault(); renderPage(ch.linkTo); } };
+            sub.appendChild(sa);
+          });
+          wrap.appendChild(sub);
+        }
+        listWrap.appendChild(wrap);
       });
-      if (isMobile && !isVertical && items.length > 2) {
+      if (isMobile && !isVertical && items.length > 0 && menu.mobileMode !== "bottom-tabs") {
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.textContent = menu.mobileMode === "hamburger" ? "☰" : "⋯";
-        btn.style.cssText = "border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:2px 8px;cursor:pointer;font-weight:700;";
-        btn.onclick = () => showToast("Menu: " + items.map(i => i.label).join(" · "));
+        btn.textContent = menu.mobileMode === "drawer" || menu.mobileMode === "hamburger" ? "☰" : "⋯";
+        btn.style.cssText = "border:1px solid #cbd5e1;background:#fff;border-radius:6px;min-width:44px;min-height:44px;cursor:pointer;font-weight:700;";
+        btn.onclick = () => openNavDrawer(menu);
         listWrap.appendChild(btn);
       }
       el.appendChild(listWrap);
@@ -112,15 +264,30 @@ export function buildPreviewTabHtml(project, startPageId = null) {
         const cta = document.createElement("button");
         cta.type = "button";
         cta.textContent = menu.cta.label;
-        cta.style.cssText = "background:#2563eb;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;";
+        cta.style.cssText = "background:#2563eb;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;min-height:36px;";
         cta.onclick = () => { if (menu.cta.linkTo) renderPage(menu.cta.linkTo); else showToast(menu.cta.label); };
         el.appendChild(cta);
       }
     }
-    function buildNode(node, box, scaleX, pageW, inFlow = false) {
+    function containerHasInputs(node) {
+      for (const ch of (node.children || [])) {
+        const t = ch.children && ch.children.length === 1 ? ch.children[0].type : ch.type;
+        if (["textbox", "email", "password", "number", "textarea", "select", "checkbox", "radio", "date", "range"].includes(t)) return true;
+        if (ch.type === "group" && containerHasInputs(ch)) return true;
+      }
+      return false;
+    }
+    function buildNode(node, box, scaleX, pageW, inFlow = false, parentMode = "freeform") {
       if (!node || !box || node.visible === false) return null;
-      const el = document.createElement("div");
-      if (inFlow) {
+      const isFormContainer = node.type === "group" && !(node.children && node.children.length === 1 && node.children[0].type !== "group") && (containerHasInputs(node) || node.formAction);
+      const el = document.createElement(isFormContainer ? "form" : "div");
+      if (parentMode === "masonry") {
+        el.style.position = "relative";
+        el.style.width = "100%";
+        el.style.breakInside = "avoid";
+        el.style.marginBottom = "12px";
+        el.style.minHeight = Math.round(box.height) + "px";
+      } else if (inFlow) {
         el.style.position = "relative";
         el.style.width = node.sizing?.widthMode === "fill" ? "100%" : (Math.round(box.width) + "px");
         el.style.minHeight = Math.round(box.height) + "px";
@@ -134,23 +301,33 @@ export function buildPreviewTabHtml(project, startPageId = null) {
       el.style.zIndex = node.zIndex || 1;
       el.style.opacity = node.opacity ?? 1;
       if (node.rotation) el.style.transform = "rotate(" + node.rotation + "deg)";
+      if (node.hoverEffect && node.hoverEffect !== "none") el.classList.add("oak-hover-" + node.hoverEffect);
+      if (node.scrollReveal && node.scrollReveal !== "none") el.setAttribute("data-oak-reveal", node.scrollReveal);
+
       if (node.type === "group") {
         el.style.containerType = "inline-size";
         const layout = node.layout || { mode: "freeform", padding: 12, gap: 12, alignItems: "stretch", justifyContent: "flex-start", gridCols: 2 };
         const isFlowContainer = layout.mode && layout.mode !== "freeform" && !(node.children && node.children.length === 1 && node.children[0].type !== "group");
         if (isFlowContainer) {
-          if (layout.mode === "grid") {
+          if (layout.mode === "masonry") {
+            el.style.columnCount = String(pageW <= 640 ? 1 : (layout.gridCols || 2));
+            el.style.columnGap = (layout.gap ?? 12) + "px";
+            el.style.padding = (layout.padding ?? 12) + "px";
+          } else if (layout.mode === "grid") {
             el.style.display = "grid";
             el.style.gridTemplateColumns = "repeat(" + (pageW <= 640 ? 1 : (layout.gridCols || 2)) + ", minmax(0, 1fr))";
+            el.style.padding = (layout.padding ?? 12) + "px";
+            el.style.gap = (layout.gap ?? 12) + "px";
+            el.style.alignItems = layout.alignItems || "stretch";
           } else {
             el.style.display = "flex";
             el.style.flexDirection = layout.mode === "flex-col" ? "column" : "row";
             if (layout.mode === "flex-row") el.style.flexWrap = "wrap";
+            el.style.padding = (layout.padding ?? 12) + "px";
+            el.style.gap = (layout.gap ?? 12) + "px";
+            el.style.alignItems = layout.alignItems || "stretch";
+            el.style.justifyContent = layout.justifyContent || "flex-start";
           }
-          el.style.padding = (layout.padding ?? 12) + "px";
-          el.style.gap = (layout.gap ?? 12) + "px";
-          el.style.alignItems = layout.alignItems || "stretch";
-          el.style.justifyContent = layout.justifyContent || "flex-start";
         }
         const bw = node.width || 320;
         const bh = node.height || 180;
@@ -161,9 +338,16 @@ export function buildPreviewTabHtml(project, startPageId = null) {
           const cy = Math.round((c.y || 0) * sy);
           const cw = Math.round((c.width || 120) * sx);
           const ch = Math.round((c.height || 32) * sy);
-          const child = buildNode(c, { x: cx, y: cy, width: Math.max(12, cw), height: Math.max(4, ch) }, sx, pageW, isFlowContainer);
+          const child = buildNode(c, { x: cx, y: cy, width: Math.max(12, cw), height: Math.max(4, ch) }, sx, pageW, isFlowContainer, layout.mode);
           if (child) el.appendChild(child);
         });
+        if (isFormContainer && !node.formAction) {
+          el.onsubmit = (ev) => {
+            ev.preventDefault();
+            if (el.checkValidity && !el.checkValidity()) { el.reportValidity(); return; }
+            showToast(node.formSuccessMsg || "Thank you! Submission received.");
+          };
+        }
       } else if (node.type === "nav") {
         buildNavNode(el, node, pageW);
       } else if (node.type === "shape" || node.type === "circle") {
@@ -173,18 +357,23 @@ export function buildPreviewTabHtml(project, startPageId = null) {
       } else if (node.type === "line") {
         el.style.height = "2px";
         el.style.background = node.fill || "#cbd5e1";
-      } else if (node.type === "heading" || node.type === "text" || node.type === "navlink") {
+      } else if (node.type === "heading" || node.type === "navlink") {
         el.textContent = node.text || "";
         const fs = Math.max(11, Math.round((node.fontSize || (node.type === "heading" ? 28 : 16)) * Math.min(1.15, Math.max(0.82, scaleX))));
         el.style.fontSize = fs + "px";
         el.style.fontWeight = node.fontWeight || (node.type === "heading" ? "700" : "400");
-        el.style.color = node.color || "#18181b";
+        el.style.color = node.color || "var(--oak-fg)";
         el.style.lineHeight = String(node.lineHeight || 1.35);
         if (node.type === "navlink") { el.style.textDecoration = "underline"; el.style.textUnderlineOffset = "4px"; }
+      } else if (node.type === "text") {
+        el.innerHTML = formatRich(node.text || "");
+        el.style.fontSize = (node.fontSize || 16) + "px";
+        el.style.fontWeight = node.fontWeight || "400";
+        el.style.color = node.color || "var(--oak-fg)";
       } else if (node.type === "list") {
         const items = (node.text || "Item 1\\nItem 2\\nItem 3").split("\\n").filter(Boolean);
         el.style.fontSize = (node.fontSize || 14) + "px";
-        el.style.color = node.color || "#18181b";
+        el.style.color = node.color || "var(--oak-fg)";
         const ul = document.createElement("ul");
         ul.style.cssText = "margin:0;padding-left:20px;";
         items.forEach(it => { const li = document.createElement("li"); li.textContent = it; ul.appendChild(li); });
@@ -195,8 +384,8 @@ export function buildPreviewTabHtml(project, startPageId = null) {
         el.style.borderLeft = "3px solid " + (node.fill || "#3b82f6");
         el.style.padding = "6px 12px";
         el.style.fontStyle = "italic";
-        el.style.background = "#f8fafc";
-        el.textContent = node.text || "";
+        el.style.background = "var(--oak-surface)";
+        el.innerHTML = formatRich(node.text || "");
       } else if (node.type === "code") {
         el.style.fontFamily = "ui-monospace, SFMono-Regular, Menlo, monospace";
         el.style.fontSize = (node.fontSize || 12) + "px";
@@ -210,10 +399,15 @@ export function buildPreviewTabHtml(project, startPageId = null) {
         el.style.backgroundImage = "url('" + (node.src || "") + "')";
         el.style.backgroundSize = node.objectFit === "contain" ? "contain" : (node.objectFit === "fill" ? "100% 100%" : "cover");
         el.style.backgroundRepeat = "no-repeat";
-        el.style.backgroundPosition = "50% 50%";
+        el.style.backgroundPosition = node.objectPosition || "50% 50%";
         el.style.borderRadius = (node.radius || 0) + "px";
         el.style.filter = "brightness(" + (node.brightness ?? 100) + "%) contrast(" + (node.contrast ?? 100) + "%) saturate(" + (node.saturate ?? 100) + "%)";
         if (node.shadow) el.style.boxShadow = "0 12px 28px rgba(0,0,0,0.16)";
+        if (node.onClickAction === "lightbox" && node.src) {
+          const lbIdx = lightboxItems.push({ src: node.src, alt: node.alt, caption: node.caption }) - 1;
+          el.style.cursor = "zoom-in";
+          el.onclick = (e) => { e.stopPropagation(); openLightbox(lbIdx); };
+        }
       } else if (node.type === "video") {
         el.innerHTML = node.src ? '<video src="' + node.src + '" controls style="width:100%;height:100%;border-radius:' + (node.radius ?? 8) + 'px;"></video>' : '<div style="width:100%;height:100%;background:#09090b;color:#e4e4e7;display:flex;align-items:center;justify-content:center;border-radius:' + (node.radius ?? 8) + 'px;font-size:12px;">Video</div>';
       } else if (node.type === "audio") {
@@ -231,7 +425,7 @@ export function buildPreviewTabHtml(project, startPageId = null) {
         el.appendChild(inp);
       } else if (node.type === "checkbox" || node.type === "radio") {
         const lbl = document.createElement("label");
-        lbl.style.cssText = "display:flex;align-items:center;gap:6px;font-size:" + (node.fontSize || 13) + "px;color:" + (node.color || "#18181b") + ";cursor:pointer;";
+        lbl.style.cssText = "display:flex;align-items:center;gap:6px;font-size:" + (node.fontSize || 13) + "px;color:" + (node.color || "var(--oak-fg)") + ";cursor:pointer;";
         const inp = document.createElement("input");
         inp.type = node.type;
         const sp = document.createElement("span");
@@ -253,9 +447,10 @@ export function buildPreviewTabHtml(project, startPageId = null) {
         btn.style.cssText = "width:100%;height:100%;border:none;cursor:pointer;background:" + (node.fill || "#2563eb") + ";color:" + (node.color || "#fff") + ";border-radius:" + (node.radius ?? 8) + "px;font-size:" + (node.fontSize || 13) + "px;font-weight:600;font-family:inherit;";
         if (!node.linkTo) {
           btn.onclick = (e) => {
+            const parentForm = el.closest("form");
+            if (parentForm) return;
             e.stopPropagation();
-            document.getElementById("pv-stage").querySelectorAll("input, textarea").forEach(i => i.value = "");
-            showToast("Form submitted!");
+            showToast("Action triggered!");
           };
         }
         el.appendChild(btn);
@@ -263,10 +458,91 @@ export function buildPreviewTabHtml(project, startPageId = null) {
         el.style.background = "#fff"; el.style.border = "1px solid #cbd5e1"; el.style.borderRadius = "6px"; el.style.overflow = "auto";
         const cols = node.columns || ["Col 1", "Col 2", "Col 3"];
         const rows = node.rows || [["Cell", "Cell", "Cell"]];
-        el.innerHTML = '<table style="width:100%;height:100%;border-collapse:collapse;font-size:12px;color:#334155;"><tr>' + cols.map(h => '<th style="border:1px solid #e2e8f0;background:#f8fafc;padding:6px 10px;text-align:left;">' + h + '</th>').join("") + '</tr>' + rows.map(r => '<tr>' + r.map(cell => '<td style="border:1px solid #e2e8f0;padding:6px 10px;">' + cell + '</td>').join("") + '</tr>').join("") + '</table>';
+        el.innerHTML = '<table style="width:100%;height:100%;border-collapse:collapse;font-size:12px;color:#334155;"><tr>' + cols.map(h => '<th style="border:1px solid #e2e8f0;background:#f8fafc;padding:6px 10px;text-align:left;">' + escapeHtml(h) + '</th>').join("") + '</tr>' + rows.map(r => '<tr>' + r.map(cell => '<td style="border:1px solid #e2e8f0;padding:6px 10px;">' + escapeHtml(cell) + '</td>').join("") + '</tr>').join("") + '</table>';
+      } else if (node.type === "accordion") {
+        el.style.background = node.fill || "var(--oak-bg)";
+        el.style.color = node.color || "var(--oak-fg)";
+        el.style.border = "1px solid var(--oak-border)";
+        el.style.borderRadius = (node.radius ?? 8) + "px";
+        el.style.padding = "8px 12px";
+        el.style.overflow = "auto";
+        (node.items || []).forEach(it => {
+          const det = document.createElement("details");
+          det.style.cssText = "border-bottom:1px solid var(--oak-border);padding:6px 0;";
+          det.innerHTML = '<summary style="cursor:pointer;font-weight:600;font-size:13px;">' + escapeHtml(it.title) + '</summary><p style="margin:6px 0 0;font-size:12px;opacity:0.85;">' + escapeHtml(it.body) + '</p>';
+          el.appendChild(det);
+        });
+      } else if (node.type === "beforeafter") {
+        el.style.borderRadius = (node.radius ?? 8) + "px";
+        el.style.overflow = "hidden";
+        el.style.border = "1px solid var(--oak-border)";
+        el.innerHTML = '<div style="position:relative;width:100%;height:100%;">' +
+          '<div style="position:absolute;inset:0;background:url(\\'' + escapeHtml(node.afterSrc || "") + '\\') center/cover no-repeat;"></div>' +
+          '<div class="oak-ba-clip" style="position:absolute;inset:0 50% 0 0;background:url(\\'' + escapeHtml(node.beforeSrc || "") + '\\') center/cover no-repeat;border-right:2px solid #fff;"></div>' +
+          '<input type="range" min="0" max="100" value="50" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0;" />' +
+          '<span style="position:absolute;left:8px;top:8px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;padding:2px 6px;border-radius:4px;pointer-events:none;">' + escapeHtml(node.beforeLabel || "Before") + '</span>' +
+          '<span style="position:absolute;right:8px;top:8px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;padding:2px 6px;border-radius:4px;pointer-events:none;">' + escapeHtml(node.afterLabel || "After") + '</span>' +
+          '</div>';
+        const rng = el.querySelector("input[type=range]");
+        const clip = el.querySelector(".oak-ba-clip");
+        rng.oninput = () => { clip.style.inset = "0 " + (100 - Number(rng.value)) + "% 0 0"; };
+      } else if (node.type === "carousel") {
+        const slides = node.slides && node.slides.length ? node.slides : [{ src: "", title: "Slide", caption: "" }];
+        let cur = 0;
+        el.style.borderRadius = (node.radius ?? 10) + "px";
+        el.style.overflow = "hidden";
+        el.style.background = node.fill || "#18181b";
+        el.style.color = node.color || "#ffffff";
+        const renderSlide = () => {
+          const s = slides[cur];
+          el.innerHTML = '<div style="width:100%;height:100%;background:url(\\'' + escapeHtml(s.src || "") + '\\') center/cover no-repeat;position:relative;display:flex;align-items:flex-end;">' +
+            '<div style="width:100%;background:linear-gradient(transparent,rgba(0,0,0,0.75));padding:12px;"><strong>' + escapeHtml(s.title || "") + '</strong><div style="font-size:11.5px;opacity:0.85;">' + escapeHtml(s.caption || "") + '</div></div>' +
+            '<button type="button" class="c-prev" style="position:absolute;left:8px;top:50%;transform:translateY(-50%);background:rgba(0,0,0,0.55);color:#fff;border:none;border-radius:50%;width:32px;height:32px;cursor:pointer;">‹</button>' +
+            '<button type="button" class="c-next" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:rgba(0,0,0,0.55);color:#fff;border:none;border-radius:50%;width:32px;height:32px;cursor:pointer;">›</button>' +
+            '</div>';
+          el.querySelector(".c-prev").onclick = (ev) => { ev.stopPropagation(); cur = (cur - 1 + slides.length) % slides.length; renderSlide(); };
+          el.querySelector(".c-next").onclick = (ev) => { ev.stopPropagation(); cur = (cur + 1) % slides.length; renderSlide(); };
+        };
+        renderSlide();
+      } else if (node.type === "themetoggle") {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = "☾ " + (node.text || "Dark Mode");
+        btn.style.cssText = "width:100%;height:100%;border:none;cursor:pointer;background:" + (node.fill || "#27272a") + ";color:" + (node.color || "#f4f4f5") + ";border-radius:" + (node.radius ?? 999) + "px;font-size:" + (node.fontSize || 12) + "px;font-weight:600;";
+        btn.onclick = () => {
+          const dark = document.documentElement.classList.toggle("oak-dark");
+          btn.textContent = dark ? "☀ Light Mode" : ("☾ " + (node.text || "Dark Mode"));
+        };
+        el.appendChild(btn);
+      } else if (node.type === "product") {
+        const variants = Array.isArray(node.variants) ? node.variants : [];
+        el.style.background = node.fill || "var(--oak-bg)";
+        el.style.color = node.color || "var(--oak-fg)";
+        el.style.border = "1px solid var(--oak-border)";
+        el.style.borderRadius = (node.radius ?? 10) + "px";
+        el.style.overflow = "hidden";
+        el.style.display = "flex";
+        el.style.flexDirection = "column";
+        el.innerHTML = '<div style="flex:1;min-height:110px;background:url(\\'' + escapeHtml(node.src || "") + '\\') center/cover no-repeat;"></div>' +
+          '<div style="padding:10px;display:flex;flex-direction:column;gap:6px;">' +
+          '<div style="display:flex;justify-content:space-between;font-weight:700;font-size:13px;"><span>' + escapeHtml(node.title || "Product") + '</span><span>' + escapeHtml(node.currency || "$") + Number(node.price ?? 0) + '</span></div>' +
+          (variants.length ? '<select class="p-var" style="padding:4px 6px;border:1px solid var(--oak-border);border-radius:4px;font-size:11.5px;">' + variants.map(v => '<option>' + escapeHtml(v) + '</option>').join("") + '</select>' : '') +
+          '<button type="button" class="p-add" style="background:#2563eb;color:#fff;border:none;padding:7px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;">Add to Bag</button>' +
+          '</div>';
+        el.querySelector(".p-add").onclick = (ev) => {
+          ev.stopPropagation();
+          const vSel = el.querySelector(".p-var");
+          const variant = vSel ? vSel.value : "";
+          const existing = bagItems.find(b => b.title === node.title && b.variant === variant);
+          if (existing) existing.qty += 1;
+          else bagItems.push({ title: node.title || "Product", price: Number(node.price ?? 0), currency: node.currency || "$", variant, checkoutUrl: node.checkoutUrl || "", qty: 1 });
+          renderBagDrawer();
+          document.getElementById("oak-drawer-backdrop").classList.add("open");
+          document.getElementById("oak-bag-drawer").classList.add("open");
+        };
       }
       applyBoxEffects(el, node);
-      if (node.linkTo) {
+      if (node.linkTo && node.onClickAction !== "lightbox") {
         el.style.cursor = "pointer";
         el.onclick = (e) => { e.stopPropagation(); renderPage(node.linkTo); };
       }
@@ -274,10 +550,13 @@ export function buildPreviewTabHtml(project, startPageId = null) {
     }
     function layoutPageAcorns(page, pageW) {
       const vpKey = activeVpKey(pageW);
-      const viewAcorn = (page.children || []).find(v => v.viewKey === vpKey) || (page.children || []).find(v => v.viewKey === "normal") || page;
+      const matched = (page.children || []).find(v => v.viewKey === vpKey);
+      const normalView = (page.children || []).find(v => v.viewKey === "normal") || page;
+      const usedFallback = vpKey !== "normal" && (!matched || !(matched.children && matched.children.length));
+      const viewAcorn = usedFallback ? normalView : (matched || normalView);
       const baseW = viewAcorn.width || 960;
       const visible = (viewAcorn.children || []).filter(c => c.visible !== false).sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
-      return visible.map(c => {
+      const placed = visible.map(c => {
         const isEdge = (c.x || 0) <= 14 && (c.width || 0) >= baseW - 28;
         if (isEdge) {
           return { node: c, box: { x: 0, y: c.y || 0, width: pageW, height: c.height || 64 } };
@@ -288,12 +567,15 @@ export function buildPreviewTabHtml(project, startPageId = null) {
         }
         return { node: c, box: { x: c.x || 0, y: c.y || 0, width: c.width || 120, height: c.height || 32 } };
       });
+      return { placed, fellBackFrom: usedFallback ? vpKey : null };
     }
     function renderPage(pageId) {
       const page = DATA.pages.find(p => p.id === pageId) || DATA.pages[0];
       if (!page) return;
       currentPageId = page.id;
-      document.title = page.name + " — oak Preview";
+      lightboxItems = [];
+      document.documentElement.classList.remove("oak-has-sticky");
+      document.title = (page.seo?.title || page.name) + " — oak Preview";
       const pills = document.getElementById("pv-pills");
       pills.innerHTML = "";
       DATA.pages.forEach(p => {
@@ -307,15 +589,43 @@ export function buildPreviewTabHtml(project, startPageId = null) {
       const pageW = stage.clientWidth || document.documentElement.clientWidth || window.innerWidth;
       document.getElementById("pv-url").textContent = "my-site.oak.app/" + page.name.toLowerCase().replace(/\\s+/g, "-") + " · 100% (" + pageW + "px)";
       stage.innerHTML = "";
-      const placed = layoutPageAcorns(page, pageW);
+      const layoutRes = layoutPageAcorns(page, pageW);
+      const fbBanner = document.getElementById("pv-fallback");
+      if (layoutRes.fellBackFrom && !dismissedFallback) {
+        document.getElementById("pv-fallback-msg").textContent = "Showing Normal layout because " + layoutRes.fellBackFrom + " VIEW has no synced Acorns yet.";
+        fbBanner.classList.add("show");
+      } else {
+        fbBanner.classList.remove("show");
+      }
       let maxBottom = page.height || 540;
-      placed.forEach(({ node, box }) => {
+      layoutRes.placed.forEach(({ node, box }) => {
         maxBottom = Math.max(maxBottom, box.y + box.height + 40);
-        const dom = buildNode(node, box, box.width / Math.max(1, node.width || 120), pageW, false);
+        const dom = buildNode(node, box, box.width / Math.max(1, node.width || 120), pageW, false, "freeform");
         if (dom) stage.appendChild(dom);
       });
       stage.style.height = maxBottom + "px";
+
+      const revEls = stage.querySelectorAll("[data-oak-reveal]");
+      if ("IntersectionObserver" in window && revEls.length) {
+        const io = new IntersectionObserver((entries) => {
+          entries.forEach(en => { if (en.isIntersecting) en.target.classList.add("is-revealed"); });
+        }, { threshold: 0.1 });
+        revEls.forEach(el => io.observe(el));
+      } else {
+        revEls.forEach(el => el.classList.add("is-revealed"));
+      }
     }
+    document.getElementById("pv-fallback-close").onclick = () => { dismissedFallback = true; document.getElementById("pv-fallback").classList.remove("show"); };
+    document.getElementById("oak-lb-close").onclick = () => document.getElementById("oak-lightbox").classList.remove("open");
+    document.getElementById("oak-lb-prev").onclick = () => openLightbox(lightboxIndex - 1);
+    document.getElementById("oak-lb-next").onclick = () => openLightbox(lightboxIndex + 1);
+    document.getElementById("oak-drawer-backdrop").onclick = closeAllDrawers;
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        document.getElementById("oak-lightbox").classList.remove("open");
+        closeAllDrawers();
+      }
+    });
     window.addEventListener("resize", () => renderPage(currentPageId));
     renderPage(DATA.startId);
   ${closeScript}

@@ -6,7 +6,7 @@ import {
   getViewAcorn,
   isLeafAcorn
 } from "../core/schema.js";
-import { escapeHtml } from "../ui/renderElement.js";
+import { escapeHtml, formatRichInlineText } from "../ui/renderElement.js";
 
 function pxToRem(px) {
   const val = Number(px || 0) / 16;
@@ -39,12 +39,79 @@ function sanitizeClassId(id) {
   return String(id || "node").replace(/[^a-z0-9_-]/gi, "_");
 }
 
+function decodeDataUri(dataUri) {
+  const match = /^data:([^;,]+)(;base64)?,([\s\S]*)$/i.exec(String(dataUri || ""));
+  if (!match) return null;
+  const mime = match[1].toLowerCase();
+  const isBase64 = Boolean(match[2]);
+  const raw = match[3] || "";
+  const extMap = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/jpg": "jpg",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/svg+xml": "svg",
+    "audio/mpeg": "mp3",
+    "audio/wav": "wav",
+    "video/mp4": "mp4",
+    "application/pdf": "pdf"
+  };
+  const ext = extMap[mime] || mime.split("/")[1]?.replace(/[^a-z0-9]/g, "") || "bin";
+  let bytes;
+  if (isBase64) {
+    if (typeof Buffer !== "undefined") {
+      bytes = new Uint8Array(Buffer.from(raw, "base64"));
+    } else {
+      const bin = atob(raw);
+      bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    }
+  } else {
+    bytes = new TextEncoder().encode(decodeURIComponent(raw));
+  }
+  return { ext, bytes };
+}
+
+function createAssetBundler() {
+  const byUri = new Map();
+  const assetFiles = [];
+  let seq = 0;
+
+  const bundleUrl = (url, hintName = "asset") => {
+    const val = String(url || "");
+    if (!val.startsWith("data:")) return val;
+    if (byUri.has(val)) return byUri.get(val);
+    const decoded = decodeDataUri(val);
+    if (!decoded) return val;
+    seq += 1;
+    const slug = slugifyPageName(hintName).slice(0, 24);
+    const relPath = `assets/${slug}-${seq}.${decoded.ext}`;
+    byUri.set(val, relPath);
+    assetFiles.push({ path: relPath, content: decoded.bytes });
+    return relPath;
+  };
+
+  return { bundleUrl, assetFiles };
+}
+
 function resolveNavHref(item, pageHrefMap) {
   if (item.linkTo && pageHrefMap.get(item.linkTo)) return pageHrefMap.get(item.linkTo);
   return item.href || "#";
 }
 
-function renderNavNodeHtml(node, el, pageHrefMap, navigation, indent) {
+function containerHasInputs(node) {
+  for (const ch of (node.children || [])) {
+    const el = getLeafHtmlChild(ch) || ch;
+    if (["textbox", "email", "password", "number", "textarea", "select", "checkbox", "radio", "date", "range"].includes(el.type)) {
+      return true;
+    }
+    if (ch.type === "group" && !isLeafAcorn(ch) && containerHasInputs(ch)) return true;
+  }
+  return false;
+}
+
+function renderNavNodeHtml(node, el, currentPageId, pageHrefMap, navigation, indent) {
   const cls = `oak-acorn acorn-${sanitizeClassId(node.id)} oak-nav`;
   const menus = navigation?.menus || [];
   const menu = menus.find(m => m.id === (el.menuId || navigation?.activeMenuId)) || menus[0] || {
@@ -60,22 +127,26 @@ function renderNavNodeHtml(node, el, pageHrefMap, navigation, indent) {
   const navId = sanitizeClassId(node.id);
   const orientCls = menu.orientation === "vertical" ? "oak-nav--vertical" : "oak-nav--horizontal";
   const stickyCls = menu.sticky ? " oak-nav--sticky" : "";
-  const modeCls = ` oak-nav--mobile-${menu.mobileMode || "dots"}`;
+  const mode = menu.mobileMode === "hamburger" ? "drawer" : (menu.mobileMode || "dots");
+  const modeCls = ` oak-nav--mobile-${mode}`;
 
   const itemsHtml = (menu.items || []).map((item, idx) => {
     const href = resolveNavHref(item, pageHrefMap);
+    const isCurrent = item.linkTo && item.linkTo === currentPageId;
+    const activeCls = isCurrent ? " is-active" : "";
+    const ariaCurrent = isCurrent ? ' aria-current="page"' : "";
     const hasSubs = Array.isArray(item.children) && item.children.length > 0;
     if (!hasSubs) {
-      return `${indent}      <li><a class="oak-nav-link" href="${escapeHtml(href)}">${escapeHtml(item.label)}</a></li>`;
+      return `${indent}      <li><a class="oak-nav-link${activeCls}" href="${escapeHtml(href)}"${ariaCurrent}>${escapeHtml(item.label)}</a></li>`;
     }
-    const anchorName = `--oak-anchor-${navId}-${idx}`;
     const subs = item.children.map(sub => {
       const shref = resolveNavHref(sub, pageHrefMap);
-      return `${indent}            <li><a class="oak-nav-sublink" href="${escapeHtml(shref)}">${escapeHtml(sub.label)}</a></li>`;
+      const subCurrent = sub.linkTo && sub.linkTo === currentPageId ? ' class="oak-nav-sublink is-active" aria-current="page"' : ' class="oak-nav-sublink"';
+      return `${indent}            <li><a${subCurrent} href="${escapeHtml(shref)}">${escapeHtml(sub.label)}</a></li>`;
     }).join("\n");
     return `${indent}      <li class="oak-nav-dropdown">
 ${indent}        <details>
-${indent}          <summary class="oak-nav-link oak-nav-anchor-${navId}-${idx}">${escapeHtml(item.label)} &#9662;</summary>
+${indent}          <summary class="oak-nav-link oak-nav-anchor-${navId}-${idx}${activeCls}"${ariaCurrent}>${escapeHtml(item.label)} &#9662;</summary>
 ${indent}          <ul class="oak-nav-submenu oak-nav-sub-${navId}-${idx}">
 ${subs}
 ${indent}          </ul>
@@ -87,12 +158,15 @@ ${indent}      </li>`;
     ? `\n${indent}    <a class="oak-nav-cta" href="${escapeHtml(resolveNavHref(menu.cta, pageHrefMap))}">${escapeHtml(menu.cta.label)}</a>`
     : "";
 
-  const toggleLabel = menu.mobileMode === "hamburger" ? "&#9776;" : "&middot;&middot;&middot;";
+  const toggleLabel = mode === "drawer" ? "&#9776;" : "&middot;&middot;&middot;";
+  const drawerCloseBtn = mode === "drawer"
+    ? `\n${indent}    <button type="button" class="oak-nav-drawer-close" aria-label="Close menu">&times;</button>`
+    : "";
 
   return `${indent}<nav class="${cls} ${orientCls}${stickyCls}${modeCls}" aria-label="${escapeHtml(menu.name || "Primary navigation")}">
 ${indent}  <div class="oak-nav-brand">${escapeHtml(menu.brandLabel || "oak Site")}</div>
 ${indent}  <button type="button" class="oak-nav-toggle oak-nav-ovf-${navId}" aria-expanded="false" aria-controls="nav-panel-${navId}">${toggleLabel}</button>
-${indent}  <div class="oak-nav-panel oak-nav-panel-${navId}" id="nav-panel-${navId}">
+${indent}  <div class="oak-nav-panel oak-nav-panel-${navId}" id="nav-panel-${navId}">${drawerCloseBtn}
 ${indent}    <ul class="oak-nav-list">
 ${itemsHtml}
 ${indent}    </ul>${ctaHtml}
@@ -100,11 +174,13 @@ ${indent}  </div>
 ${indent}</nav>`;
 }
 
-function renderStaticNodeHtml(node, pageHrefMap, navigation, indent = "    ") {
+function renderStaticNodeHtml(node, currentPageId, pageHrefMap, navigation, bundler, ctx, indent = "    ") {
   if (!node || node.visible === false) return "";
   const leafChild = getLeafHtmlChild(node);
   const el = leafChild || node;
-  const cls = `oak-acorn acorn-${sanitizeClassId(node.id)}`;
+  const hoverCls = node.hoverEffect && node.hoverEffect !== "none" ? ` oak-hover-${node.hoverEffect}` : "";
+  const revealAttr = node.scrollReveal && node.scrollReveal !== "none" ? ` data-oak-reveal="${escapeHtml(node.scrollReveal)}"` : "";
+  const cls = `oak-acorn acorn-${sanitizeClassId(node.id)}${hoverCls}`;
   const linkHref = node.linkTo && pageHrefMap.get(node.linkTo)
     ? pageHrefMap.get(node.linkTo)
     : (el.href || null);
@@ -114,77 +190,140 @@ function renderStaticNodeHtml(node, pageHrefMap, navigation, indent = "    ") {
     const childrenHtml = (node.children || [])
       .filter(c => c.visible !== false)
       .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
-      .map(c => renderStaticNodeHtml(c, pageHrefMap, navigation, indent + "  "))
+      .map(c => renderStaticNodeHtml(c, currentPageId, pageHrefMap, navigation, bundler, ctx, indent + "  "))
       .filter(Boolean)
       .join("\n");
-    const tag = (node.y || 0) <= 24 && (node.width || 0) >= 600 ? "header" : "section";
-    inner = `${indent}<${tag} class="${cls} oak-container" aria-label="${escapeHtml(node.name)}">\n${childrenHtml}\n${indent}</${tag}>`;
+    const isForm = containerHasInputs(node) || Boolean(node.formAction);
+    if (isForm) {
+      ctx.hasForms = true;
+      const actionAttr = node.formAction ? ` action="${escapeHtml(node.formAction)}"` : ' data-oak-inline-form="true"';
+      const methodAttr = ` method="${escapeHtml(node.formMethod || "POST")}"`;
+      const successMsg = escapeHtml(node.formSuccessMsg || "Thank you! Submission received.");
+      inner = `${indent}<form class="${cls} oak-container oak-form" aria-label="${escapeHtml(node.name)}"${actionAttr}${methodAttr}${revealAttr}>\n${childrenHtml}\n${indent}  <div class="oak-form-status" role="status" aria-live="polite" style="display:none;">${successMsg}</div>\n${indent}</form>`;
+    } else {
+      const tag = (node.y || 0) <= 24 && (node.width || 0) >= 600 ? "header" : "section";
+      inner = `${indent}<${tag} class="${cls} oak-container" aria-label="${escapeHtml(node.name)}"${revealAttr}>\n${childrenHtml}\n${indent}</${tag}>`;
+    }
   } else if (el.type === "nav") {
-    inner = renderNavNodeHtml(node, el, pageHrefMap, navigation, indent);
+    inner = renderNavNodeHtml(node, el, currentPageId, pageHrefMap, navigation, indent);
   } else if (el.type === "heading") {
-    inner = `${indent}<h1 class="${cls}">${escapeHtml(el.text || "Heading")}</h1>`;
+    inner = `${indent}<h1 class="${cls}"${revealAttr}>${escapeHtml(el.text || "Heading")}</h1>`;
   } else if (el.type === "text") {
-    inner = `${indent}<p class="${cls}">${escapeHtml(el.text || "")}</p>`;
+    inner = `${indent}<p class="${cls}"${revealAttr}>${formatRichInlineText(el.text || "")}</p>`;
   } else if (el.type === "navlink") {
-    const href = linkHref || "#";
+    const dl = el.downloadUrl ? bundler.bundleUrl(el.downloadUrl, el.name || "file") : null;
+    const href = dl || linkHref || "#";
+    const dlAttr = dl ? ` download` : "";
     const tgtAttr = el.target === "_blank" ? ' target="_blank" rel="noopener noreferrer"' : "";
-    inner = `${indent}<a class="${cls} oak-link" href="${escapeHtml(href)}"${tgtAttr}>${escapeHtml(el.text || "Link")}</a>`;
+    inner = `${indent}<a class="${cls} oak-link" href="${escapeHtml(href)}"${dlAttr}${tgtAttr}${revealAttr}>${escapeHtml(el.text || "Link")}</a>`;
   } else if (el.type === "list") {
     const items = (el.text || "Item 1\nItem 2\nItem 3").split("\n").filter(Boolean);
-    inner = `${indent}<ul class="${cls}">\n${items.map(it => `${indent}  <li>${escapeHtml(it)}</li>`).join("\n")}\n${indent}</ul>`;
+    inner = `${indent}<ul class="${cls}"${revealAttr}>\n${items.map(it => `${indent}  <li>${escapeHtml(it)}</li>`).join("\n")}\n${indent}</ul>`;
   } else if (el.type === "quote") {
-    inner = `${indent}<blockquote class="${cls}">${escapeHtml(el.text || "")}</blockquote>`;
+    inner = `${indent}<blockquote class="${cls}"${revealAttr}>${formatRichInlineText(el.text || "")}</blockquote>`;
   } else if (el.type === "code") {
-    inner = `${indent}<pre class="${cls}"><code>${escapeHtml(el.text || "")}</code></pre>`;
+    inner = `${indent}<pre class="${cls}"${revealAttr}><code>${escapeHtml(el.text || "")}</code></pre>`;
   } else if (el.type === "shape" || el.type === "circle") {
-    inner = `${indent}<div class="${cls} oak-shape" aria-hidden="true"></div>`;
+    inner = `${indent}<div class="${cls} oak-shape" aria-hidden="true"${revealAttr}></div>`;
   } else if (el.type === "line") {
-    inner = `${indent}<hr class="${cls} oak-divider" />`;
+    inner = `${indent}<hr class="${cls} oak-divider"${revealAttr} />`;
   } else if (el.type === "image") {
-    inner = `${indent}<img class="${cls} oak-img" src="${escapeHtml(el.src || "")}" alt="${escapeHtml(el.alt || el.name || "Image")}" />`;
+    const srcPath = bundler.bundleUrl(el.src || "", el.name || "image");
+    const isLb = el.onClickAction === "lightbox";
+    if (isLb) ctx.hasLightbox = true;
+    const lbAttr = isLb ? ` data-oak-lightbox="true" data-caption="${escapeHtml(el.caption || "")}" tabindex="0" role="button"` : "";
+    inner = `${indent}<img class="${cls} oak-img${isLb ? " oak-lb-trigger" : ""}" src="${escapeHtml(srcPath)}" alt="${escapeHtml(el.alt || el.name || "Image")}"${lbAttr}${revealAttr} />`;
   } else if (el.type === "video") {
-    inner = el.src
-      ? `${indent}<video class="${cls}" src="${escapeHtml(el.src)}" controls></video>`
-      : `${indent}<div class="${cls} oak-media-placeholder">Video</div>`;
+    const srcPath = el.src ? bundler.bundleUrl(el.src, el.name || "video") : "";
+    inner = srcPath
+      ? `${indent}<video class="${cls}" src="${escapeHtml(srcPath)}" controls${revealAttr}></video>`
+      : `${indent}<div class="${cls} oak-media-placeholder"${revealAttr}>Video</div>`;
   } else if (el.type === "audio") {
-    inner = `${indent}<audio class="${cls}" ${el.src ? `src="${escapeHtml(el.src)}" ` : ""}controls></audio>`;
+    const srcPath = el.src ? bundler.bundleUrl(el.src, el.name || "audio") : "";
+    inner = `${indent}<audio class="${cls}" ${srcPath ? `src="${escapeHtml(srcPath)}" ` : ""}controls${revealAttr}></audio>`;
   } else if (el.type === "iframe") {
-    inner = `${indent}<iframe class="${cls}" src="${escapeHtml(el.src || "about:blank")}" title="${escapeHtml(el.name || "Embed")}"></iframe>`;
+    inner = `${indent}<iframe class="${cls}" src="${escapeHtml(el.src || "about:blank")}" title="${escapeHtml(el.name || "Embed")}"${revealAttr}></iframe>`;
   } else if (el.type === "textarea") {
     const req = el.required ? " required" : "";
     const dis = el.disabled ? " disabled" : "";
-    inner = `${indent}<textarea class="${cls} oak-input" placeholder="${escapeHtml(el.placeholder || "Write a message...")}"${req}${dis}></textarea>`;
+    inner = `${indent}<textarea class="${cls} oak-input" placeholder="${escapeHtml(el.placeholder || "Write a message...")}"${req}${dis}${revealAttr}></textarea>`;
   } else if (["textbox", "email", "password", "number", "date"].includes(el.type)) {
     const htmlType = el.type === "textbox" ? "text" : el.type;
     const req = el.required ? " required" : "";
     const dis = el.disabled ? " disabled" : "";
-    inner = `${indent}<input class="${cls} oak-input" type="${htmlType}" placeholder="${escapeHtml(el.placeholder || "")}"${req}${dis} />`;
+    inner = `${indent}<input class="${cls} oak-input" type="${htmlType}" placeholder="${escapeHtml(el.placeholder || "")}"${req}${dis}${revealAttr} />`;
   } else if (el.type === "checkbox" || el.type === "radio") {
     const req = el.required ? " required" : "";
     const dis = el.disabled ? " disabled" : "";
-    inner = `${indent}<label class="${cls} oak-check"><input type="${el.type}"${req}${dis} /> <span>${escapeHtml(el.text || "Option")}</span></label>`;
+    inner = `${indent}<label class="${cls} oak-check"${revealAttr}><input type="${el.type}"${req}${dis} /> <span>${escapeHtml(el.text || "Option")}</span></label>`;
   } else if (el.type === "select") {
     const req = el.required ? " required" : "";
     const dis = el.disabled ? " disabled" : "";
-    inner = `${indent}<select class="${cls} oak-input"${req}${dis}><option>${escapeHtml(el.text || "Select option...")}</option></select>`;
+    inner = `${indent}<select class="${cls} oak-input"${req}${dis}${revealAttr}><option>${escapeHtml(el.text || "Select option...")}</option></select>`;
   } else if (el.type === "range") {
     const dis = el.disabled ? " disabled" : "";
-    inner = `${indent}<input class="${cls}" type="range"${dis} />`;
+    inner = `${indent}<input class="${cls}" type="range"${dis}${revealAttr} />`;
   } else if (el.type === "button") {
-    if (linkHref) {
+    const dl = el.downloadUrl ? bundler.bundleUrl(el.downloadUrl, el.name || "download") : null;
+    if (dl) {
+      inner = `${indent}<a class="${cls} oak-btn" href="${escapeHtml(dl)}" download${revealAttr}>${escapeHtml(el.text || "Download")}</a>`;
+    } else if (linkHref) {
       const tgtAttr = el.target === "_blank" ? ' target="_blank" rel="noopener noreferrer"' : "";
-      inner = `${indent}<a class="${cls} oak-btn" href="${escapeHtml(linkHref)}"${tgtAttr}>${escapeHtml(el.text || "Button")}</a>`;
+      inner = `${indent}<a class="${cls} oak-btn" href="${escapeHtml(linkHref)}"${tgtAttr}${revealAttr}>${escapeHtml(el.text || "Button")}</a>`;
     } else {
       const dis = el.disabled ? " disabled" : "";
-      inner = `${indent}<button class="${cls} oak-btn" type="button"${dis}>${escapeHtml(el.text || "Button")}</button>`;
+      const btnType = ctx.inForm ? "submit" : "button";
+      inner = `${indent}<button class="${cls} oak-btn" type="${btnType}"${dis}${revealAttr}>${escapeHtml(el.text || "Button")}</button>`;
     }
   } else if (el.type === "table") {
     const cols = el.columns || ["Col 1", "Col 2", "Col 3"];
     const rows = el.rows || [["Cell", "Cell", "Cell"]];
-    inner = `${indent}<table class="${cls} oak-table">\n${indent}  <thead><tr>${cols.map(c => `<th>${escapeHtml(c)}</th>`).join("")}</tr></thead>\n${indent}  <tbody>${rows.map(r => `<tr>${r.map(cell => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join("")}</tbody>\n${indent}</table>`;
+    inner = `${indent}<table class="${cls} oak-table"${revealAttr}>\n${indent}  <thead><tr>${cols.map(c => `<th>${escapeHtml(c)}</th>`).join("")}</tr></thead>\n${indent}  <tbody>${rows.map(r => `<tr>${r.map(cell => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join("")}</tbody>\n${indent}</table>`;
+  } else if (el.type === "accordion") {
+    const items = Array.isArray(el.items) ? el.items : [];
+    inner = `${indent}<div class="${cls} oak-accordion"${revealAttr}>\n${items.map(it => `${indent}  <details class="oak-acc-item"><summary>${escapeHtml(it.title)}</summary><p>${escapeHtml(it.body)}</p></details>`).join("\n")}\n${indent}</div>`;
+  } else if (el.type === "beforeafter") {
+    ctx.hasBeforeAfter = true;
+    const bSrc = bundler.bundleUrl(el.beforeSrc || "", "before");
+    const aSrc = bundler.bundleUrl(el.afterSrc || "", "after");
+    inner = `${indent}<div class="${cls} oak-beforeafter"${revealAttr}>
+${indent}  <img class="oak-ba-after" src="${escapeHtml(aSrc)}" alt="${escapeHtml(el.afterLabel || "After")}" />
+${indent}  <div class="oak-ba-before-wrap"><img class="oak-ba-before" src="${escapeHtml(bSrc)}" alt="${escapeHtml(el.beforeLabel || "Before")}" /></div>
+${indent}  <input class="oak-ba-range" type="range" min="0" max="100" value="50" aria-label="Comparison slider" />
+${indent}  <span class="oak-ba-tag left">${escapeHtml(el.beforeLabel || "Before")}</span>
+${indent}  <span class="oak-ba-tag right">${escapeHtml(el.afterLabel || "After")}</span>
+${indent}</div>`;
+  } else if (el.type === "carousel") {
+    ctx.hasCarousel = true;
+    const slides = Array.isArray(el.slides) && el.slides.length ? el.slides : [{ src: "", title: "Slide", caption: "" }];
+    inner = `${indent}<div class="${cls} oak-carousel" data-oak-carousel="true"${revealAttr}>
+${indent}  <div class="oak-carousel-track">
+${slides.map((s, idx) => {
+  const sSrc = bundler.bundleUrl(s.src || "", `slide-${idx + 1}`);
+  return `${indent}    <figure class="oak-carousel-slide${idx === 0 ? " is-active" : ""}"><img src="${escapeHtml(sSrc)}" alt="${escapeHtml(s.title || "Slide")}" /><figcaption><strong>${escapeHtml(s.title || "")}</strong><span>${escapeHtml(s.caption || "")}</span></figcaption></figure>`;
+}).join("\n")}
+${indent}  </div>
+${indent}  <button type="button" class="oak-car-prev" aria-label="Previous slide">&lsaquo;</button>
+${indent}  <button type="button" class="oak-car-next" aria-label="Next slide">&rsaquo;</button>
+${indent}  <div class="oak-car-dots">${slides.map((_, idx) => `<button type="button" class="oak-car-dot${idx === 0 ? " is-active" : ""}" data-slide="${idx}" aria-label="Slide ${idx + 1}"></button>`).join("")}</div>
+${indent}</div>`;
+  } else if (el.type === "themetoggle") {
+    ctx.hasThemeToggle = true;
+    inner = `${indent}<button type="button" class="${cls} oak-theme-toggle" data-oak-theme-toggle="true"${revealAttr}>&#9790; ${escapeHtml(el.text || "Dark Mode")}</button>`;
+  } else if (el.type === "product") {
+    ctx.hasCommerce = true;
+    const pSrc = bundler.bundleUrl(el.src || "", el.title || "product");
+    const variants = Array.isArray(el.variants) ? el.variants : [];
+    inner = `${indent}<article class="${cls} oak-product" data-title="${escapeHtml(el.title || "Product")}" data-price="${Number(el.price ?? 0)}" data-currency="${escapeHtml(el.currency || "$")}" data-checkout="${escapeHtml(el.checkoutUrl || "")}"${revealAttr}>
+${indent}  <img class="oak-product-img" src="${escapeHtml(pSrc)}" alt="${escapeHtml(el.title || "Product")}" />
+${indent}  <div class="oak-product-body">
+${indent}    <div class="oak-product-head"><h3>${escapeHtml(el.title || "Product")}</h3><span>${escapeHtml(el.currency || "$")}${Number(el.price ?? 0)}</span></div>
+${variants.length ? `${indent}    <select class="oak-product-variant">${variants.map(v => `<option>${escapeHtml(v)}</option>`).join("")}</select>\n` : ""}${indent}    <button type="button" class="oak-product-add">Add to Bag</button>
+${indent}  </div>
+${indent}</article>`;
   }
 
-  if (linkHref && el.type !== "navlink" && el.type !== "button" && el.type !== "nav") {
+  if (linkHref && el.type !== "navlink" && el.type !== "button" && el.type !== "nav" && el.onClickAction !== "lightbox") {
     return `${indent}<a class="oak-link-wrap" href="${escapeHtml(linkHref)}">\n${inner}\n${indent}</a>`;
   }
   return inner;
@@ -206,7 +345,12 @@ function buildNodeRuleCss(node, baseW, parentLayoutMode = "freeform", vpKey = "n
   const unitMode = node.unitMode || "px";
   const sizing = node.sizing || { widthMode: "fixed", heightMode: "fixed" };
 
-  if (inFlow) {
+  if (parentLayoutMode === "masonry") {
+    props.push("position: relative;");
+    props.push("width: 100%;");
+    props.push("break-inside: avoid;");
+    props.push("margin-bottom: 0.75rem;");
+  } else if (inFlow) {
     props.push("position: relative;");
     if (sizing.widthMode === "fill") {
       props.push("width: 100%; flex: 1 1 0%;");
@@ -250,7 +394,12 @@ function buildNodeRuleCss(node, baseW, parentLayoutMode = "freeform", vpKey = "n
   if (isContainer) {
     const layout = { ...DEFAULT_CONTAINER_LAYOUT, ...(node.layout || {}) };
     props.push("container-type: inline-size;");
-    if (layout.mode === "flex-row" || layout.mode === "flex-col") {
+    if (layout.mode === "masonry") {
+      const cols = vpKey === "mobile" ? 1 : Math.max(1, Number(layout.gridCols || 2));
+      props.push(`column-count: ${cols};`);
+      props.push(`column-gap: ${pxToRem(layout.gap ?? 12)};`);
+      props.push(`padding: ${pxToRem(layout.padding ?? 12)};`);
+    } else if (layout.mode === "flex-row" || layout.mode === "flex-col") {
       props.push("display: flex;");
       props.push(`flex-direction: ${layout.mode === "flex-col" ? "column" : "row"};`);
       if (layout.mode === "flex-row") props.push("flex-wrap: wrap;");
@@ -300,18 +449,18 @@ function buildNodeRuleCss(node, baseW, parentLayoutMode = "freeform", vpKey = "n
       props.push(`font-size: ${pxToRem(fs)};`);
     }
     props.push(`font-weight: ${el.fontWeight || (el.type === "heading" ? "700" : "400")};`);
-    props.push(`color: ${el.color || "#18181b"};`);
+    props.push(`color: ${el.color || "var(--oak-fg)"};`);
   } else if (el.type === "button") {
     props.push(`background: ${el.fill || "#2563eb"}; color: ${el.color || "#ffffff"}; border-radius: ${pxToRem(el.radius ?? 8)}; font-size: ${pxToRem(el.fontSize || 13)}; font-weight: ${el.fontWeight || 600}; display: flex; align-items: center; justify-content: center; text-decoration: none; border: none; cursor: pointer;`);
   } else if (el.type === "image") {
-    props.push(`object-fit: ${el.objectFit || "cover"}; border-radius: ${pxToRem(el.radius || 0)};`);
+    props.push(`object-fit: ${el.objectFit || "cover"}; object-position: ${el.objectPosition || "50% 50%"}; border-radius: ${pxToRem(el.radius || 0)};`);
     props.push(`filter: brightness(${el.brightness ?? 100}%) contrast(${el.contrast ?? 100}%) saturate(${el.saturate ?? 100}%);`);
   } else if (el.type === "quote") {
-    props.push(`border-left: 3px solid ${el.fill || "#3b82f6"}; padding: 0.375rem 0.75rem; font-style: italic; background: #f8fafc; color: ${el.color || "#334155"};`);
+    props.push(`border-left: 3px solid ${el.fill || "#3b82f6"}; padding: 0.375rem 0.75rem; font-style: italic; background: var(--oak-surface); color: ${el.color || "var(--oak-fg)"};`);
   } else if (el.type === "code") {
     props.push(`font-family: ${el.fontFamily || "ui-monospace, SFMono-Regular, Menlo, monospace"}; font-size: ${pxToRem(el.fontSize || 12)}; background: ${el.fill || "#18181b"}; color: ${el.color || "#e4e4e7"}; padding: 0.5rem 0.625rem; border-radius: ${pxToRem(el.radius ?? 6)};`);
   } else if (el.type === "nav") {
-    props.push(`background: ${el.fill || "#ffffff"}; color: ${el.color || "#18181b"}; border-radius: ${pxToRem(el.radius ?? 8)};`);
+    props.push(`background: ${el.fill || "var(--oak-bg)"}; color: ${el.color || "var(--oak-fg)"}; border-radius: ${pxToRem(el.radius ?? 8)};`);
   }
 
   return `${cls} { ${props.join(" ")} }`;
@@ -351,11 +500,13 @@ function collectViewCss(page, vpKey, navigation) {
 }
 
 const BASE_STYLESHEET = [
-  "/* Compiled by oak Studio — Modern Responsive CSS (Flex, Grid, Container Queries, Anchor Positioning, 390/960/1280/1440px) */",
+  "/* Compiled by oak Studio — Modern Responsive CSS (Flex, Grid, Masonry, Container Queries, Anchor Positioning) */",
+  ":root { --oak-bg: #ffffff; --oak-fg: #18181b; --oak-surface: #f8fafc; --oak-border: #e2e8f0; }",
+  ":root.oak-dark { --oak-bg: #0f172a; --oak-fg: #f8fafc; --oak-surface: #1e293b; --oak-border: #334155; }",
   "* { box-sizing: border-box; }",
-  "body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif; color: #18181b; background: #ffffff; }",
-  ".oak-site-nav { display: flex; gap: 0.75rem; padding: 0.625rem 1.25rem; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }",
-  ".oak-site-nav a { color: #334155; text-decoration: none; font-size: 0.8125rem; font-weight: 500; }",
+  "body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif; color: var(--oak-fg); background: var(--oak-bg); transition: background 0.2s, color 0.2s; }",
+  ".oak-site-nav { display: flex; gap: 0.75rem; padding: 0.625rem 1.25rem; background: var(--oak-surface); border-bottom: 1px solid var(--oak-border); }",
+  ".oak-site-nav a { color: inherit; text-decoration: none; font-size: 0.8125rem; font-weight: 500; }",
   ".oak-site-nav a.active { color: #2563eb; font-weight: 700; }",
   ".oak-page { position: relative; width: 100%; max-width: 90rem; margin: 0 auto; min-height: 33.75rem; container-type: inline-size; }",
   ".oak-container { position: relative; container-type: inline-size; }",
@@ -364,8 +515,56 @@ const BASE_STYLESHEET = [
   ".oak-table th, .oak-table td { border: 1px solid #e2e8f0; padding: 0.375rem 0.625rem; text-align: left; }",
   ".oak-table th { background: #f8fafc; }",
   ".oak-link-wrap { display: contents; }",
+  ".oak-form-status { margin-top: 0.5rem; padding: 0.5rem 0.75rem; border-radius: 0.375rem; background: #dcfce7; color: #166534; font-size: 0.8125rem; }",
+  "/* Hover & Scroll Reveal */",
+  ".oak-hover-lift { transition: transform 0.2s ease, box-shadow 0.2s ease; }",
+  ".oak-hover-lift:hover { transform: translateY(-4px); box-shadow: 0 14px 28px rgba(0,0,0,0.14); }",
+  ".oak-hover-zoom { transition: transform 0.22s ease; }",
+  ".oak-hover-zoom:hover { transform: scale(1.03); }",
+  ".oak-hover-fade { transition: opacity 0.2s ease; }",
+  ".oak-hover-fade:hover { opacity: 0.82; }",
+  ".oak-hover-border { transition: border-color 0.2s ease; }",
+  ".oak-hover-border:hover { border-color: #3b82f6; }",
+  "[data-oak-reveal] { opacity: 0; transition: opacity 0.45s ease, transform 0.45s ease; }",
+  "[data-oak-reveal='fade-up'] { transform: translateY(18px); }",
+  "[data-oak-reveal='slide-left'] { transform: translateX(22px); }",
+  "[data-oak-reveal].is-revealed { opacity: 1; transform: none; }",
+  "/* Lightbox */",
+  ".oak-lb-trigger { cursor: zoom-in; }",
+  ".oak-lightbox { position: fixed; inset: 0; background: rgba(9,9,11,0.92); z-index: 300; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 0.75rem; padding: 1.5rem; color: #fff; }",
+  ".oak-lightbox.open { display: flex; }",
+  ".oak-lightbox img { max-width: 90vw; max-height: 76vh; border-radius: 0.5rem; object-fit: contain; }",
+  "/* Widgets & Bag Drawer */",
+  ".oak-accordion { background: var(--oak-bg); border: 1px solid var(--oak-border); padding: 0.5rem 0.75rem; }",
+  ".oak-acc-item { border-bottom: 1px solid var(--oak-border); padding: 0.375rem 0; }",
+  ".oak-acc-item summary { cursor: pointer; font-weight: 600; font-size: 0.8125rem; }",
+  ".oak-beforeafter { position: relative; overflow: hidden; border: 1px solid var(--oak-border); }",
+  ".oak-ba-after, .oak-ba-before { width: 100%; height: 100%; object-fit: cover; display: block; }",
+  ".oak-ba-before-wrap { position: absolute; inset: 0 50% 0 0; overflow: hidden; border-right: 2px solid #fff; }",
+  ".oak-ba-range { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: ew-resize; margin: 0; }",
+  ".oak-ba-tag { position: absolute; top: 0.5rem; background: rgba(0,0,0,0.65); color: #fff; font-size: 0.6875rem; padding: 0.125rem 0.375rem; border-radius: 0.25rem; pointer-events: none; }",
+  ".oak-ba-tag.left { left: 0.5rem; } .oak-ba-tag.right { right: 0.5rem; }",
+  ".oak-carousel { position: relative; overflow: hidden; }",
+  ".oak-carousel-slide { display: none; margin: 0; width: 100%; height: 100%; position: relative; }",
+  ".oak-carousel-slide.is-active { display: block; }",
+  ".oak-carousel-slide img { width: 100%; height: 100%; object-fit: cover; display: block; }",
+  ".oak-carousel-slide figcaption { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(transparent, rgba(0,0,0,0.75)); color: #fff; padding: 0.75rem; display: flex; flex-direction: column; }",
+  ".oak-car-prev, .oak-car-next { position: absolute; top: 50%; transform: translateY(-50%); background: rgba(0,0,0,0.55); color: #fff; border: none; border-radius: 50%; width: 2rem; height: 2rem; cursor: pointer; }",
+  ".oak-car-prev { left: 0.5rem; } .oak-car-next { right: 0.5rem; }",
+  ".oak-car-dots { position: absolute; bottom: 0.5rem; right: 0.75rem; display: flex; gap: 0.25rem; }",
+  ".oak-car-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; border: none; background: rgba(255,255,255,0.45); cursor: pointer; padding: 0; }",
+  ".oak-car-dot.is-active { background: #fff; }",
+  ".oak-theme-toggle { border: none; cursor: pointer; font-weight: 600; }",
+  ".oak-product { border: 1px solid var(--oak-border); display: flex; flex-direction: column; overflow: hidden; }",
+  ".oak-product-img { width: 100%; flex: 1; min-height: 7rem; object-fit: cover; }",
+  ".oak-product-body { padding: 0.625rem; display: flex; flex-direction: column; gap: 0.375rem; }",
+  ".oak-product-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.8125rem; font-weight: 700; }",
+  ".oak-product-head h3 { margin: 0; font-size: 0.8125rem; }",
+  ".oak-product-add { background: #2563eb; color: #fff; border: none; border-radius: 0.375rem; padding: 0.4375rem; font-weight: 600; cursor: pointer; }",
+  ".oak-bag-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 20rem; max-width: 90vw; background: var(--oak-bg); color: var(--oak-fg); border-left: 1px solid var(--oak-border); z-index: 250; transform: translateX(100%); transition: transform 0.22s ease; padding: 1rem; display: flex; flex-direction: column; gap: 0.75rem; }",
+  ".oak-bag-drawer.open { transform: translateX(0); }",
   "/* Dedicated Navigation System */",
-  ".oak-nav { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.5rem 1rem; border: 1px solid #e2e8f0; }",
+  ".oak-nav { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.5rem 1rem; border: 1px solid var(--oak-border); }",
   ".oak-nav--sticky { position: sticky; top: 0; z-index: 50; }",
   ".oak-nav--vertical { flex-direction: column; align-items: stretch; justify-content: flex-start; padding: 1rem 0.75rem; }",
   ".oak-nav-brand { font-weight: 700; font-size: 0.9375rem; white-space: nowrap; }",
@@ -373,36 +572,46 @@ const BASE_STYLESHEET = [
   ".oak-nav--vertical .oak-nav-panel { flex-direction: column; align-items: stretch; }",
   ".oak-nav-list { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }",
   ".oak-nav--vertical .oak-nav-list { flex-direction: column; align-items: stretch; gap: 0.5rem; }",
-  ".oak-nav-link { color: inherit; text-decoration: none; font-size: 0.8125rem; font-weight: 500; cursor: pointer; list-style: none; }",
-  ".oak-nav-cta { background: #2563eb; color: #fff; padding: 0.375rem 0.75rem; border-radius: 0.375rem; text-decoration: none; font-size: 0.75rem; font-weight: 600; white-space: nowrap; text-align: center; }",
+  ".oak-nav-link { color: inherit; text-decoration: none; font-size: 0.8125rem; font-weight: 500; cursor: pointer; list-style: none; min-height: 44px; display: inline-flex; align-items: center; }",
+  ".oak-nav-link.is-active { color: #2563eb; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }",
+  ".oak-nav-cta { background: #2563eb; color: #fff; padding: 0.375rem 0.75rem; border-radius: 0.375rem; text-decoration: none; font-size: 0.75rem; font-weight: 600; white-space: nowrap; text-align: center; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }",
   ".oak-nav-dropdown { position: relative; }",
-  ".oak-nav-submenu { position: absolute; top: anchor(bottom); left: anchor(left); margin: 0.25rem 0 0; padding: 0.375rem; min-width: 10rem; list-style: none; background: #fff; border: 1px solid #e2e8f0; border-radius: 0.5rem; box-shadow: 0 10px 24px rgba(0,0,0,0.12); z-index: 60; }",
+  ".oak-nav-submenu { position: absolute; top: anchor(bottom); left: anchor(left); margin: 0.25rem 0 0; padding: 0.375rem; min-width: 10rem; list-style: none; background: var(--oak-bg); border: 1px solid var(--oak-border); border-radius: 0.5rem; box-shadow: 0 10px 24px rgba(0,0,0,0.12); z-index: 60; }",
   "@supports not (anchor-name: --oak-a) { .oak-nav-submenu { top: 100%; left: 0; } }",
-  ".oak-nav-sublink { display: block; padding: 0.3125rem 0.5rem; color: #334155; text-decoration: none; font-size: 0.75rem; border-radius: 0.25rem; }",
-  ".oak-nav-sublink:hover { background: #f1f5f9; }",
-  ".oak-nav-toggle { display: none; border: 1px solid #cbd5e1; background: #fff; color: #18181b; border-radius: 0.375rem; padding: 0.25rem 0.5rem; cursor: pointer; font-weight: 700; }",
+  ".oak-nav-sublink { display: block; padding: 0.5rem 0.625rem; color: inherit; text-decoration: none; font-size: 0.75rem; border-radius: 0.25rem; min-height: 44px; }",
+  ".oak-nav-sublink:hover { background: var(--oak-surface); }",
+  ".oak-nav-toggle, .oak-nav-drawer-close { display: none; border: 1px solid var(--oak-border); background: var(--oak-bg); color: var(--oak-fg); border-radius: 0.375rem; min-width: 44px; min-height: 44px; cursor: pointer; font-weight: 700; }",
   "@media (max-width: 640px) {",
   "  .oak-nav--horizontal .oak-nav-toggle { display: inline-flex; align-items: center; justify-content: center; }",
-  "  .oak-nav--horizontal .oak-nav-panel { display: none; position: absolute; top: anchor(bottom); right: anchor(right); background: #fff; border: 1px solid #cbd5e1; border-radius: 0.5rem; padding: 0.75rem; flex-direction: column; align-items: stretch; min-width: 12rem; box-shadow: 0 12px 28px rgba(0,0,0,0.18); z-index: 80; }",
+  "  .oak-nav--horizontal .oak-nav-panel { display: none; position: absolute; top: anchor(bottom); right: anchor(right); background: var(--oak-bg); border: 1px solid var(--oak-border); border-radius: 0.5rem; padding: 0.75rem; flex-direction: column; align-items: stretch; min-width: 13rem; box-shadow: 0 12px 28px rgba(0,0,0,0.18); z-index: 80; }",
   "  @supports not (anchor-name: --oak-a) { .oak-nav--horizontal .oak-nav-panel { top: 100%; right: 0; } }",
   "  .oak-nav--horizontal.is-open .oak-nav-panel { display: flex; }",
-  "  .oak-nav--horizontal .oak-nav-list { flex-direction: column; align-items: stretch; gap: 0.5rem; }",
+  "  .oak-nav--horizontal .oak-nav-list { flex-direction: column; align-items: stretch; gap: 0.35rem; }",
+  "  .oak-nav--mobile-drawer .oak-nav-panel { display: flex; position: fixed; top: 0; right: 0; bottom: 0; width: 17rem; max-width: 85vw; border-radius: 0; border-left: 1px solid var(--oak-border); transform: translateX(100%); transition: transform 0.22s ease; z-index: 220; }",
+  "  .oak-nav--mobile-drawer.is-open .oak-nav-panel { transform: translateX(0); }",
+  "  .oak-nav--mobile-drawer .oak-nav-drawer-close { display: inline-flex; align-items: center; justify-content: center; align-self: flex-end; }",
   "  .oak-nav--mobile-bottom-tabs .oak-nav-toggle { display: none; }",
-  "  .oak-nav--mobile-bottom-tabs .oak-nav-panel { display: flex; position: fixed; left: 0; right: 0; bottom: 0; top: auto; flex-direction: row; border-radius: 0; border-top: 1px solid #cbd5e1; background: #fff; padding: 0.5rem; z-index: 90; }",
+  "  .oak-nav--mobile-bottom-tabs .oak-nav-panel { display: flex; position: fixed; left: 0; right: 0; bottom: 0; top: auto; flex-direction: row; border-radius: 0; border-top: 1px solid var(--oak-border); background: var(--oak-bg); padding: 0.375rem; z-index: 90; }",
   "  .oak-nav--mobile-bottom-tabs .oak-nav-list { flex-direction: row; justify-content: space-around; width: 100%; }",
   "}"
 ];
 
 /**
- * Compile an oak project into static multi-page HTML + modern responsive CSS files.
- * Returns `{ path: string, content: string }[]`.
+ * Compile an oak project into static multi-page HTML, modern responsive CSS, bundled `assets/`, and `sitemap.xml`.
+ * Returns `{ path: string, content: string | Uint8Array }[]`.
  */
 export function compileProjectToStaticFiles(project) {
   const pages = getPageAcorns(project.root);
   const navigation = ensureProjectNavigation(project);
   const pageHrefMap = buildPageFilenameMap(pages);
+  const bundler = createAssetBundler();
   const files = [];
   const cssChunks = [...BASE_STYLESHEET];
+
+  const hasAnySticky = (navigation.menus || []).some(m => m.sticky);
+  if (hasAnySticky) {
+    cssChunks.push(":root { scroll-padding-top: 5rem; }");
+  }
 
   pages.forEach(page => {
     const normView = getViewAcorn(page, "normal");
@@ -432,33 +641,158 @@ export function compileProjectToStaticFiles(project) {
     const navHtml = (!hasNavAcorn && pages.length > 1)
       ? `  <nav class="oak-site-nav" aria-label="Site navigation">\n${pages.map(p => {
           const href = pageHrefMap.get(p.id);
-          return `    <a href="${escapeHtml(href)}"${p.id === page.id ? ' class="active"' : ""}>${escapeHtml(p.name)}</a>`;
+          const isCur = p.id === page.id;
+          return `    <a href="${escapeHtml(href)}"${isCur ? ' class="active" aria-current="page"' : ""}>${escapeHtml(p.name)}</a>`;
         }).join("\n")}\n  </nav>\n`
       : "";
+
+    const renderCtx = {
+      hasLightbox: false,
+      hasForms: false,
+      hasBeforeAfter: false,
+      hasCarousel: false,
+      hasThemeToggle: false,
+      hasCommerce: false,
+      inForm: false
+    };
 
     const bodyNodes = (normView?.children || [])
       .filter(c => c.visible !== false)
       .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
-      .map(c => renderStaticNodeHtml(c, pageHrefMap, navigation, "    "))
+      .map(c => renderStaticNodeHtml(c, page.id, pageHrefMap, navigation, bundler, renderCtx, "    "))
       .filter(Boolean)
       .join("\n");
 
-    const navScript = hasNavAcorn
-      ? `\n  <script>\n    document.querySelectorAll('.oak-nav-toggle').forEach(function (btn) {\n      btn.addEventListener('click', function () {\n        var nav = btn.closest('.oak-nav');\n        if (!nav) return;\n        var open = nav.classList.toggle('is-open');\n        btn.setAttribute('aria-expanded', open ? 'true' : 'false');\n      });\n    });\n  </script>`
+    const seoTitle = page.seo?.title || `${page.name} — ${(project.name || "oak Site").replace(/\.oak$/i, "")}`;
+    const seoDesc = page.seo?.description || "";
+    const ogImg = page.seo?.ogImage ? bundler.bundleUrl(page.seo.ogImage, `og-${page.name}`) : "";
+    const metaTags = [
+      seoDesc ? `  <meta name="description" content="${escapeHtml(seoDesc)}" />` : "",
+      `  <meta property="og:title" content="${escapeHtml(seoTitle)}" />`,
+      seoDesc ? `  <meta property="og:description" content="${escapeHtml(seoDesc)}" />` : "",
+      ogImg ? `  <meta property="og:image" content="${escapeHtml(ogImg)}" />` : ""
+    ].filter(Boolean).join("\n");
+
+    const lightboxMarkup = renderCtx.hasLightbox
+      ? `\n  <div class="oak-lightbox" id="oak-lightbox" role="dialog" aria-modal="true" aria-label="Image Lightbox">\n    <button type="button" id="oak-lb-close">Close</button>\n    <div style="display:flex;align-items:center;gap:12px;"><button type="button" id="oak-lb-prev">&lsaquo;</button><img id="oak-lb-img" alt="" /><button type="button" id="oak-lb-next">&rsaquo;</button></div>\n    <div id="oak-lb-caption"></div>\n  </div>`
       : "";
+
+    const bagMarkup = renderCtx.hasCommerce
+      ? `\n  <aside class="oak-bag-drawer" id="oak-bag-drawer" role="dialog" aria-label="Shopping Bag"></aside>`
+      : "";
+
+    const runtimeScript = `\n  <script>\n` +
+      `    document.querySelectorAll('.oak-nav-toggle').forEach(function (btn) {\n` +
+      `      btn.addEventListener('click', function () {\n` +
+      `        var nav = btn.closest('.oak-nav');\n` +
+      `        if (!nav) return;\n` +
+      `        var open = nav.classList.toggle('is-open');\n` +
+      `        btn.setAttribute('aria-expanded', open ? 'true' : 'false');\n` +
+      `      });\n` +
+      `    });\n` +
+      `    document.querySelectorAll('.oak-nav-drawer-close').forEach(function (btn) {\n` +
+      `      btn.addEventListener('click', function () {\n` +
+      `        var nav = btn.closest('.oak-nav');\n` +
+      `        if (nav) nav.classList.remove('is-open');\n` +
+      `      });\n` +
+      `    });\n` +
+      `    document.addEventListener('click', function (e) {\n` +
+      `      document.querySelectorAll('.oak-nav-dropdown details[open]').forEach(function (d) {\n` +
+      `        if (!d.contains(e.target)) d.removeAttribute('open');\n` +
+      `      });\n` +
+      `    });\n` +
+      `    document.addEventListener('keydown', function (e) {\n` +
+      `      if (e.key === 'Escape') {\n` +
+      `        document.querySelectorAll('.oak-nav-dropdown details[open]').forEach(function (d) { d.removeAttribute('open'); });\n` +
+      `        document.querySelectorAll('.oak-nav.is-open').forEach(function (n) { n.classList.remove('is-open'); });\n` +
+      `        var lb = document.getElementById('oak-lightbox'); if (lb) lb.classList.remove('open');\n` +
+      `      }\n` +
+      `    });\n` +
+      `    document.querySelectorAll('form[data-oak-inline-form]').forEach(function (form) {\n` +
+      `      form.addEventListener('submit', function (e) {\n` +
+      `        e.preventDefault();\n` +
+      `        if (!form.checkValidity()) { form.reportValidity(); return; }\n` +
+      `        var st = form.querySelector('.oak-form-status');\n` +
+      `        if (st) st.style.display = 'block';\n` +
+      `      });\n` +
+      `    });\n` +
+      `    if ('IntersectionObserver' in window) {\n` +
+      `      var rev = document.querySelectorAll('[data-oak-reveal]');\n` +
+      `      var io = new IntersectionObserver(function (entries) { entries.forEach(function (en) { if (en.isIntersecting) en.target.classList.add('is-revealed'); }); }, { threshold: 0.1 });\n` +
+      `      rev.forEach(function (el) { io.observe(el); });\n` +
+      `    }\n` +
+      `    (function () {\n` +
+      `      var triggers = Array.prototype.slice.call(document.querySelectorAll('[data-oak-lightbox]'));\n` +
+      `      var lb = document.getElementById('oak-lightbox');\n` +
+      `      if (!lb || !triggers.length) return;\n` +
+      `      var idx = 0;\n` +
+      `      function show(i) {\n` +
+      `        idx = (i + triggers.length) % triggers.length;\n` +
+      `        var img = document.getElementById('oak-lb-img');\n` +
+      `        img.src = triggers[idx].getAttribute('src') || '';\n` +
+      `        img.alt = triggers[idx].getAttribute('alt') || '';\n` +
+      `        document.getElementById('oak-lb-caption').textContent = triggers[idx].getAttribute('data-caption') || '';\n` +
+      `        lb.classList.add('open');\n` +
+      `      }\n` +
+      `      triggers.forEach(function (t, i) { t.addEventListener('click', function () { show(i); }); });\n` +
+      `      document.getElementById('oak-lb-prev').onclick = function () { show(idx - 1); };\n` +
+      `      document.getElementById('oak-lb-next').onclick = function () { show(idx + 1); };\n` +
+      `      document.getElementById('oak-lb-close').onclick = function () { lb.classList.remove('open'); };\n` +
+      `    })();\n` +
+      `    document.querySelectorAll('.oak-beforeafter').forEach(function (ba) {\n` +
+      `      var rng = ba.querySelector('.oak-ba-range');\n` +
+      `      var wrap = ba.querySelector('.oak-ba-before-wrap');\n` +
+      `      if (rng && wrap) rng.addEventListener('input', function () { wrap.style.inset = '0 ' + (100 - Number(rng.value)) + '% 0 0'; });\n` +
+      `    });\n` +
+      `    document.querySelectorAll('[data-oak-carousel]').forEach(function (car) {\n` +
+      `      var slides = car.querySelectorAll('.oak-carousel-slide');\n` +
+      `      var dots = car.querySelectorAll('.oak-car-dot');\n` +
+      `      var cur = 0;\n` +
+      `      function go(n) {\n` +
+      `        cur = (n + slides.length) % slides.length;\n` +
+      `        slides.forEach(function (s, i) { s.classList.toggle('is-active', i === cur); });\n` +
+      `        dots.forEach(function (d, i) { d.classList.toggle('is-active', i === cur); });\n` +
+      `      }\n` +
+      `      var prev = car.querySelector('.oak-car-prev'); var next = car.querySelector('.oak-car-next');\n` +
+      `      if (prev) prev.onclick = function () { go(cur - 1); };\n` +
+      `      if (next) next.onclick = function () { go(cur + 1); };\n` +
+      `      dots.forEach(function (d, i) { d.onclick = function () { go(i); }; });\n` +
+      `    });\n` +
+      `    document.querySelectorAll('[data-oak-theme-toggle]').forEach(function (btn) {\n` +
+      `      btn.addEventListener('click', function () { document.documentElement.classList.toggle('oak-dark'); });\n` +
+      `    });\n` +
+      `    (function () {\n` +
+      `      var drawer = document.getElementById('oak-bag-drawer');\n` +
+      `      if (!drawer) return;\n` +
+      `      var bag = [];\n` +
+      `      function draw() {\n` +
+      `        var total = bag.reduce(function (s, b) { return s + b.price * b.qty; }, 0);\n` +
+      `        drawer.innerHTML = '<div><strong>Bag (' + bag.length + ')</strong> <button type="button" id="oak-bag-x">Close</button></div>' + bag.map(function (b) { return '<div>' + b.title + ' × ' + b.qty + '</div>'; }).join('') + '<div><strong>Subtotal: $' + total.toFixed(2) + '</strong></div>';\n` +
+      `        drawer.querySelector('#oak-bag-x').onclick = function () { drawer.classList.remove('open'); };\n` +
+      `      }\n` +
+      `      document.querySelectorAll('.oak-product-add').forEach(function (btn) {\n` +
+      `        btn.addEventListener('click', function () {\n` +
+      `          var card = btn.closest('.oak-product');\n` +
+      `          bag.push({ title: card.getAttribute('data-title'), price: Number(card.getAttribute('data-price') || 0), qty: 1 });\n` +
+      `          draw(); drawer.classList.add('open');\n` +
+      `        });\n` +
+      `      });\n` +
+      `    })();\n` +
+      `  </script>`;
 
     const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${escapeHtml(page.name)} — ${escapeHtml((project.name || "oak Site").replace(/\.oak$/i, ""))}</title>
+  <title>${escapeHtml(seoTitle)}</title>
+${metaTags}
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
 ${navHtml}  <main class="oak-page page-${sanitizeClassId(page.id)}">
 ${bodyNodes}
-  </main>${navScript}
+  </main>${lightboxMarkup}${bagMarkup}${runtimeScript}
 </body>
 </html>
 `;
@@ -467,5 +801,15 @@ ${bodyNodes}
   });
 
   files.push({ path: "styles.css", content: cssChunks.join("\n") + "\n" });
+
+  const sitemapUrls = pages
+    .map(p => `  <url><loc>/${escapeHtml(pageHrefMap.get(p.id))}</loc></url>`)
+    .join("\n");
+  files.push({
+    path: "sitemap.xml",
+    content: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemapUrls}\n</urlset>\n`
+  });
+
+  files.push(...bundler.assetFiles);
   return files;
 }

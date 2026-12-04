@@ -41,8 +41,13 @@ export function normalizeOakProject(project) {
   };
   clean.components = Array.isArray(clean.components) ? clean.components : [];
 
-  // Ensure every PAGE has all 4 VIEW Acorns before linking
+  // Ensure every PAGE has all 4 VIEW Acorns and SEO metadata before linking
   for (const page of getPageAcorns(clean.root)) {
+    page.seo = {
+      title: page.seo?.title ?? page.name ?? "Page",
+      description: page.seo?.description ?? "",
+      ogImage: page.seo?.ogImage ?? ""
+    };
     page.children = Array.isArray(page.children) ? page.children : [];
     const existingKeys = new Set(page.children.map(v => v.viewKey));
     VP_ORDER.forEach((vk, idx) => {

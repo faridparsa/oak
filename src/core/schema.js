@@ -51,6 +51,11 @@ export function makePageAcorn(id, name, zIndex = 1) {
     width: BASE_WIDTH,
     height: DEFAULT_VIEW_HEIGHT,
     zIndex,
+    seo: {
+      title: name,
+      description: "",
+      ogImage: ""
+    },
     children: []
   };
   page.children = VP_ORDER.map((vk, idx) => makeViewAcorn(id, vk, idx + 1));
@@ -80,6 +85,7 @@ export function createDefaultNavigation(homePageId = "page_home") {
         name: "Main Menu",
         orientation: "horizontal",
         sticky: false,
+        autoSyncPages: false,
         mobileMode: "dots",
         brandLabel: "oak Site",
         cta: { label: "Get Started", linkTo: "", href: "" },
@@ -98,19 +104,21 @@ export function ensureProjectNavigation(project) {
     project.navigation = createDefaultNavigation(homeId);
     return project.navigation;
   }
-  project.navigation.menus = project.navigation.menus.map((m, idx) => ({
-    id: m.id || `nav_${idx + 1}`,
-    name: m.name || `Menu ${idx + 1}`,
-    orientation: m.orientation === "vertical" ? "vertical" : "horizontal",
-    sticky: Boolean(m.sticky),
-    mobileMode: ["dots", "hamburger", "bottom-tabs"].includes(m.mobileMode) ? m.mobileMode : "dots",
-    brandLabel: m.brandLabel ?? "oak Site",
-    cta: {
+  project.navigation.menus = project.navigation.menus.map((m, idx) => {
+    const rawMode = m.mobileMode === "hamburger" ? "drawer" : m.mobileMode;
+    m.id = m.id || `nav_${idx + 1}`;
+    m.name = m.name || `Menu ${idx + 1}`;
+    m.orientation = m.orientation === "vertical" ? "vertical" : "horizontal";
+    m.sticky = Boolean(m.sticky);
+    m.autoSyncPages = Boolean(m.autoSyncPages);
+    m.mobileMode = ["drawer", "dots", "bottom-tabs"].includes(rawMode) ? rawMode : "dots";
+    m.brandLabel = m.brandLabel ?? "oak Site";
+    m.cta = {
       label: m.cta?.label ?? "",
       linkTo: m.cta?.linkTo ?? "",
       href: m.cta?.href ?? ""
-    },
-    items: Array.isArray(m.items)
+    };
+    m.items = Array.isArray(m.items)
       ? m.items.map((it, i) => ({
           id: it.id || `nav_item_${i + 1}`,
           label: it.label || "Link",
@@ -125,12 +133,34 @@ export function ensureProjectNavigation(project) {
               }))
             : []
         }))
-      : []
-  }));
+      : [];
+    return m;
+  });
   if (!project.navigation.menus.some(m => m.id === project.navigation.activeMenuId)) {
     project.navigation.activeMenuId = project.navigation.menus[0].id;
   }
   return project.navigation;
+}
+
+/** Sync any navigation menu with `autoSyncPages: true` to match `project.root.children` (PAGEs). */
+export function syncAutoMenusWithPages(project) {
+  const nav = ensureProjectNavigation(project);
+  const pages = getPageAcorns(project.root);
+  for (const menu of nav.menus) {
+    if (!menu.autoSyncPages) continue;
+    const prevByPageId = new Map((menu.items || []).filter(it => it.linkTo).map(it => [it.linkTo, it]));
+    menu.items = pages.map((page, idx) => {
+      const prev = prevByPageId.get(page.id);
+      return {
+        id: prev?.id || `nav_page_${page.id}_${idx}`,
+        label: page.name,
+        linkTo: page.id,
+        href: prev?.href || "",
+        children: Array.isArray(prev?.children) ? prev.children : []
+      };
+    });
+  }
+  return nav;
 }
 
 /**
@@ -575,6 +605,27 @@ export function reflowContainerChildren(container, prevW = null, prevH = null) {
 
       cursorY += rowH + gap;
     }
+    return;
+  }
+
+  if (layout.mode === "masonry") {
+    const cols = Math.max(1, Number(layout.gridCols || 2));
+    const colW = Math.max(16, Math.floor((innerW - gap * (cols - 1)) / cols));
+    const colHeights = Array.from({ length: cols }, () => pad);
+
+    for (const child of children) {
+      let shortestIdx = 0;
+      for (let i = 1; i < cols; i++) {
+        if (colHeights[i] < colHeights[shortestIdx]) shortestIdx = i;
+      }
+      const oldW = child.width || 120;
+      const oldH = child.height || 80;
+      child.x = Math.round(pad + shortestIdx * (colW + gap));
+      child.y = Math.round(colHeights[shortestIdx]);
+      child.width = Math.round(colW);
+      recurseChild(child, oldW, oldH);
+      colHeights[shortestIdx] += (child.height || oldH) + gap;
+    }
   }
 }
 
@@ -695,6 +746,30 @@ export function addPageAcornToProject(project, name) {
   page.parentId = project.root.id;
   pages.push(page);
   return page;
+}
+
+/** Duplicate an existing PAGE Acorn with fresh node IDs across all 4 VIEWs. */
+export function duplicatePageAcornInProject(project, pageId) {
+  const pages = getPageAcorns(project.root);
+  const src = pages.find(p => p.id === pageId);
+  if (!src) return null;
+  const clone = JSON.parse(JSON.stringify(src));
+  const newPageId = createId("page");
+  const refreshIds = (node, pId) => {
+    if (node.type === "page") node.id = newPageId;
+    else if (node.type === "view") node.id = `${newPageId}_view_${node.viewKey}`;
+    else node.id = createId("acorn");
+    node.parentId = pId;
+    node.children = node.children || [];
+    node.children.forEach(ch => refreshIds(ch, node.id));
+  };
+  refreshIds(clone, project.root.id);
+  clone.name = `${src.name} Copy`;
+  clone.seo = { ...(clone.seo || {}), title: clone.name };
+  clone.zIndex = pages.length + 1;
+  pages.push(clone);
+  enforceLeafSizesInTree(clone);
+  return clone;
 }
 
 /** Delete a PAGE Acorn from the project by ID. Returns true if removed. */

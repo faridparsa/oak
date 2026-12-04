@@ -15,6 +15,7 @@ import {
   createHtmlElementNode,
   createId,
   deletePageAcornFromProject,
+  duplicatePageAcornInProject,
   ensureProjectNavigation,
   findAcornById,
   getFlatContentNodes,
@@ -27,6 +28,7 @@ import {
   linkAcornTree,
   reflowContainerChildren,
   setAcornBox,
+  syncAutoMenusWithPages,
   syncLeafChildSize,
   wrapInLeafAcorn
 } from "./schema.js";
@@ -213,15 +215,25 @@ export function inferAcornResponsiveRule(layer, page) {
 
 const NON_LAYOUT_ACORN_KEYS = new Set([
   "name", "opacity", "linkTo", "unitMode", "overflow", "boxShadow",
-  "borderWidth", "borderColor", "fill", "radius", "layout", "sizing", "widthPercent"
+  "borderWidth", "borderColor", "fill", "radius", "layout", "sizing", "widthPercent",
+  "hoverEffect", "scrollReveal", "isGlobal", "globalId", "formAction", "formMethod", "formSuccessMsg"
 ]);
 const NON_LAYOUT_HTML_KEYS = new Set([
   "name", "text", "placeholder", "fontFamily", "fontSize", "fontWeight",
   "textAlign", "lineHeight", "letterSpacing", "color", "fill", "stroke",
   "borderWidth", "borderColor", "radius", "boxShadow", "overflow", "opacity",
-  "src", "alt", "objectFit", "href", "target", "required", "disabled", "menuId",
-  "brightness", "contrast", "saturate", "shadow", "linkTo", "columns", "rows"
+  "src", "alt", "objectFit", "objectPosition", "onClickAction", "caption",
+  "href", "target", "downloadUrl", "required", "disabled", "menuId",
+  "brightness", "contrast", "saturate", "shadow", "linkTo", "columns", "rows",
+  "hoverEffect", "scrollReveal", "items", "beforeSrc", "afterSrc", "beforeLabel", "afterLabel",
+  "slides", "title", "price", "currency", "variants", "checkoutUrl"
 ]);
+
+const STYLE_COPY_KEYS = [
+  "fill", "color", "fontFamily", "fontSize", "fontWeight", "textAlign",
+  "lineHeight", "letterSpacing", "borderWidth", "borderColor", "radius",
+  "boxShadow", "opacity", "overflow", "hoverEffect", "scrollReveal"
+];
 
 /**
  * Create a self-contained StudioState controller managing project tree, selection, history,
@@ -254,6 +266,7 @@ export function createStudioState(initialProject = null, onChange = null) {
     bgColor: "#ffffff",
     leftTab: "layers",
     rightTab: "properties",
+    copiedStyle: null,
     historyStates: [],
     historyIdx: 0,
     lastFocusOrigin: { xPct: 50, yPct: 50 }
@@ -462,8 +475,55 @@ export function createStudioState(initialProject = null, onChange = null) {
     return null;
   }
 
+  function syncGlobalAcornAcrossPages(sourceAcorn) {
+    if (!sourceAcorn || !sourceAcorn.isGlobal) return false;
+    if (!sourceAcorn.globalId) sourceAcorn.globalId = createId("global");
+    const curPage = getCurrentPageAcorn();
+    const curVp = state.currentViewport;
+
+    for (const page of state.pages) {
+      if (curPage && page.id === curPage.id) continue;
+      const tgtView = getViewAcorn(page, curVp);
+      if (!tgtView) continue;
+      tgtView.children = tgtView.children || [];
+      const existing = tgtView.children.find(c => c.globalId === sourceAcorn.globalId);
+      if (existing) {
+        const keepId = existing.id;
+        const keepParent = existing.parentId;
+        const keepVs = existing.viewSyncId;
+        Object.assign(existing, JSON.parse(JSON.stringify(sourceAcorn)));
+        existing.id = keepId;
+        existing.viewSyncId = keepVs;
+        linkAcornTree(existing, keepParent);
+        syncLeafChildSize(existing);
+      } else {
+        const clone = JSON.parse(JSON.stringify(sourceAcorn));
+        const assignIds = (node, pId) => {
+          node.id = createId("acorn_global");
+          node.parentId = pId;
+          node.viewSyncId = createId("vs");
+          node.children = node.children || [];
+          node.children.forEach(ch => assignIds(ch, node.id));
+        };
+        assignIds(clone, tgtView.id);
+        syncLeafChildSize(clone);
+        tgtView.children.push(clone);
+        const prevPage = curPage;
+        const prevStack = [...state.focusStack];
+        state.focusStack = [page.id];
+        syncAddAcornToOtherViews(clone, tgtView);
+        state.focusStack = prevStack;
+        void prevPage;
+      }
+    }
+    return true;
+  }
+
   function updateAcornProp(acorn, key, value) {
     if (!acorn) return false;
+    if (key === "isGlobal" && value && !acorn.globalId) {
+      acorn.globalId = createId("global");
+    }
     setAcornBox(acorn, { [key]: value });
     if (key === "width" || key === "height" || key === "sizing" || key === "widthPercent") {
       const parentContainer = findParentContainerForId(acorn.id);
@@ -475,6 +535,7 @@ export function createStudioState(initialProject = null, onChange = null) {
       syncNonLayoutToOtherViews(acorn);
     }
     if (acorn.syncId) syncComponentInstances(acorn);
+    if (acorn.isGlobal) syncGlobalAcornAcrossPages(acorn);
     notify("prop");
     return true;
   }
@@ -530,8 +591,46 @@ export function createStudioState(initialProject = null, onChange = null) {
       syncNonLayoutToOtherViews(acorn);
     }
     if (acorn.syncId) syncComponentInstances(acorn);
+    if (acorn.isGlobal) syncGlobalAcornAcrossPages(acorn);
     notify("html-prop");
     return true;
+  }
+
+  function copySelectedStyle() {
+    if (state.selectedIds.length !== 1) return null;
+    const l = findLayerById(state.selectedIds[0]);
+    if (!l) return null;
+    const target = getLeafHtmlChild(l) || l;
+    const style = {};
+    for (const k of STYLE_COPY_KEYS) {
+      if (target[k] !== undefined) style[k] = structuredClone(target[k]);
+      else if (l[k] !== undefined) style[k] = structuredClone(l[k]);
+    }
+    state.copiedStyle = style;
+    return style;
+  }
+
+  function pasteStyleToSelected() {
+    if (!state.copiedStyle || state.selectedIds.length === 0) return false;
+    let applied = false;
+    for (const id of state.selectedIds) {
+      const l = findLayerById(id);
+      if (!l) continue;
+      const target = getLeafHtmlChild(l) || l;
+      for (const [k, v] of Object.entries(state.copiedStyle)) {
+        if (["opacity", "overflow", "hoverEffect", "scrollReveal"].includes(k)) {
+          l[k] = structuredClone(v);
+        } else {
+          target[k] = structuredClone(v);
+        }
+      }
+      syncNonLayoutToOtherViews(l);
+      if (l.syncId) syncComponentInstances(l);
+      if (l.isGlobal) syncGlobalAcornAcrossPages(l);
+      applied = true;
+    }
+    if (applied) recordHistory("Pasted Style");
+    return applied;
   }
 
   function renameAcorn(id, newName) {
@@ -972,13 +1071,80 @@ export function createStudioState(initialProject = null, onChange = null) {
     recordHistory(`Synced all PAGES from ${VIEWPORTS[sourceViewKey].shortLabel}`);
   }
 
-  function createPageAcorn(name) {
+  function applyPageTemplate(page, template = "blank") {
+    if (!page || template === "blank") return;
+    const prevStack = [...state.focusStack];
+    const prevVp = state.currentViewport;
+    state.focusStack = [page.id];
+    state.currentViewport = "normal";
+
+    if (template === "portfolio") {
+      addNavPreset("top-bar");
+      addHtmlElementAcorn("heading", { x: 48, y: 80, width: 480, height: 48, isClick: false, overrides: { text: "Selected Works & Portfolio" } });
+      const img1 = addHtmlElementAcorn("image", { x: 48, y: 152, width: 272, height: 192, isClick: false, overrides: { onClickAction: "lightbox", caption: "Series I — Dawn Light" } });
+      const img2 = addHtmlElementAcorn("image", { x: 344, y: 152, width: 272, height: 240, isClick: false, overrides: { onClickAction: "lightbox", caption: "Series II — Coastline" } });
+      const img3 = addHtmlElementAcorn("image", { x: 640, y: 152, width: 272, height: 176, isClick: false, overrides: { onClickAction: "lightbox", caption: "Series III — Form" } });
+      state.selectedIds = [img1.id, img2.id, img3.id];
+      const gallery = groupSelected();
+      if (gallery) updateContainerLayout(gallery, { mode: "masonry", gridCols: 3, gap: 16, padding: 12 });
+    } else if (template === "restaurant") {
+      addNavPreset("top-bar");
+      addHtmlElementAcorn("heading", { x: 48, y: 80, width: 420, height: 48, isClick: false, overrides: { text: "Seasonal Kitchen & Menu" } });
+      addHtmlElementAcorn("text", { x: 48, y: 136, width: 520, height: 48, isClick: false, overrides: { text: "**Wood-fired plates**, local produce, and natural wines served nightly." } });
+      addHtmlElementAcorn("table", {
+        x: 48, y: 204, width: 560, height: 160, isClick: false,
+        overrides: { columns: ["Dish", "Notes", "Price"], rows: [["Sourdough & Cultured Butter", "House fermented", "$9"], ["Charred Maitake", "Herb emulsion", "$19"], ["Wild Sea Bass", "Fennel & citrus", "$34"]] }
+      });
+    } else if (template === "contact") {
+      addNavPreset("top-bar");
+      addHtmlElementAcorn("heading", { x: 48, y: 80, width: 420, height: 48, isClick: false, overrides: { text: "Get in Touch" } });
+      const f1 = addHtmlElementAcorn("textbox", { x: 48, y: 156, width: 380, height: 40, isClick: false, overrides: { placeholder: "Your Name", required: true } });
+      const f2 = addHtmlElementAcorn("email", { x: 48, y: 212, width: 380, height: 40, isClick: false, overrides: { placeholder: "you@example.com", required: true } });
+      const f3 = addHtmlElementAcorn("textarea", { x: 48, y: 268, width: 380, height: 100, isClick: false, overrides: { placeholder: "Tell us about your project..." } });
+      const f4 = addHtmlElementAcorn("button", { x: 48, y: 384, width: 160, height: 42, isClick: false, overrides: { text: "Send Message" } });
+      state.selectedIds = [f1.id, f2.id, f3.id, f4.id];
+      const formBox = groupSelected();
+      if (formBox) {
+        updateContainerLayout(formBox, { mode: "flex-col", gap: 12, padding: 16 });
+        formBox.formSuccessMsg = "Thanks! We will reply within 1 business day.";
+        syncNonLayoutToOtherViews(formBox);
+      }
+    }
+
+    state.focusStack = prevStack;
+    state.currentViewport = prevVp;
+  }
+
+  function createPageAcorn(name, template = "blank") {
     const page = addPageAcornToProject(project, name);
     state.focusStack = [page.id];
     state.selectedIds = [];
+    applyPageTemplate(page, template);
+    syncAutoMenusWithPages(project);
     resetHistory(`Created ${page.name}`);
     notify("page-create");
     return page;
+  }
+
+  function duplicatePageAcorn(pageId) {
+    const copy = duplicatePageAcornInProject(project, pageId);
+    if (!copy) return null;
+    state.focusStack = [copy.id];
+    state.selectedIds = [];
+    syncAutoMenusWithPages(project);
+    resetHistory(`Duplicated ${copy.name}`);
+    notify("page-duplicate");
+    return copy;
+  }
+
+  function renamePageAcorn(pageId, newName) {
+    const page = state.pages.find(p => p.id === pageId);
+    const trimmed = String(newName || "").trim();
+    if (!page || !trimmed) return false;
+    page.name = trimmed;
+    syncAutoMenusWithPages(project);
+    notify("page-rename");
+    return true;
   }
 
   function deletePageAcorn(pageId) {
@@ -988,6 +1154,7 @@ export function createStudioState(initialProject = null, onChange = null) {
       state.focusStack = state.pages.length > 0 ? [state.pages[0].id] : [];
     }
     state.selectedIds = [];
+    syncAutoMenusWithPages(project);
     notify("page-delete");
     return true;
   }
@@ -1103,11 +1270,17 @@ export function createStudioState(initialProject = null, onChange = null) {
     updateChildSizing,
     addNavPreset,
     updateHtmlProp,
+    copySelectedStyle,
+    pasteStyleToSelected,
+    syncGlobalAcornAcrossPages,
     renameAcorn,
     syncComponentInstances,
     syncAllActiveComponents,
     createPageAcorn,
+    duplicatePageAcorn,
+    renamePageAcorn,
     deletePageAcorn,
+    applyPageTemplate,
     saveSelectedAsComponent,
     insertComponent,
     unlinkSelectedAcorn,

@@ -110,7 +110,7 @@ test("live preview, static multi-page HTML/CSS compilation, and .zip packaging w
 
   const files = compileProjectToStaticFiles(studio.state.project);
   const paths = files.map(f => f.path);
-  assert.deepEqual(paths, ["index.html", "about-us.html", "styles.css"]);
+  assert.deepEqual(paths, ["index.html", "about-us.html", "styles.css", "sitemap.xml"]);
 
   const indexHtml = files.find(f => f.path === "index.html").content;
   assert.ok(indexHtml.includes('href="about-us.html"'));
@@ -131,7 +131,7 @@ test("live preview, static multi-page HTML/CSS compilation, and .zip packaging w
       `import zipfile, sys; z = zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; print(",".join(z.namelist()))`,
       zipPath
     ], { encoding: "utf8" }).trim();
-    assert.equal(listed, "index.html,about-us.html,styles.css");
+    assert.equal(listed, "index.html,about-us.html,styles.css,sitemap.xml");
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

@@ -10,7 +10,7 @@ import {
   validateOakProject
 } from "./schema.js";
 
-const TRANSIENT_KEYS = new Set(["_display"]);
+const TRANSIENT_KEYS = new Set(["_display", "_previewIdx"]);
 
 function stripTransientFields(value) {
   if (Array.isArray(value)) return value.map(stripTransientFields);

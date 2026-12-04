@@ -18,6 +18,7 @@ import {
 import {
   ensurePageMetadata,
   getLeafHtmlChild,
+  isLeafAcorn,
   syncAutoMenusWithPages
 } from "../core/schema.js";
 import { openImageEditorModal } from "./imageEditorModal.js";
@@ -114,10 +115,14 @@ export function renderInspector(studio, layer, onRender) {
     return;
   }
 
+  let isFocusedContainer = false;
   if (!layer) {
     const sc = studio.getCurrentScopeAcorn();
     const pg = studio.getCurrentPageAcorn();
-    if (sc && sc.type === "view" && pg) {
+    if (sc && sc.type === "group" && !isLeafAcorn(sc)) {
+      isFocusedContainer = true;
+      layer = sc;
+    } else if (sc && sc.type === "view" && pg) {
       const vw = VIEWPORTS[state.currentViewport].width;
       ensurePageMetadata(pg);
       const bg = pg.background;
@@ -278,13 +283,13 @@ export function renderInspector(studio, layer, onRender) {
       box.querySelector("#insp-dup-page").onclick = () => { studio.duplicatePageAcorn(pg.id); onRender(); };
       box.querySelector("#insp-del-page").onclick = () => { studio.deletePageAcorn(pg.id); onRender(); };
       return;
+    } else {
+      box.innerHTML = `
+        <div class="panel-header"><h3>Properties</h3></div>
+        <p style="color:var(--text-dim);margin:0;">Select an Acorn (Shift+Click for multi-select), click a tool on the left dock, or press Cmd+V to paste an image.</p>
+      `;
+      return;
     }
-
-    box.innerHTML = `
-      <div class="panel-header"><h3>Properties</h3></div>
-      <p style="color:var(--text-dim);margin:0;">Select an Acorn (Shift+Click for multi-select), click a tool on the left dock, or press Cmd+V to paste an image.</p>
-    `;
-    return;
   }
 
   const leafChild = getLeafHtmlChild(layer);
@@ -554,10 +559,50 @@ export function renderInspector(studio, layer, onRender) {
         <div class="prop-field" style="grid-column:span 2;"><label>External Checkout URL (optional)</label><input id="insp-prod-url" value="${escapeHtml(htmlTarget.checkoutUrl || "")}" placeholder="https://..."></div>
       </div>`;
   }
+  let widgetItemsSectionHtml = "";
   if (isContainer) {
     const role = layer.widgetRole || "";
     const roleGuide = WIDGET_ROLE_GUIDE[role] || "";
     const addLabel = REPETITIVE_WIDGET_ADD_LABELS[role] || "";
+    const children = layer.children || [];
+    const canPreview = role === "carousel" || role === "tabs";
+    const activePreviewIdx = canPreview ? Math.max(0, Math.min(children.length - 1, Number(layer._previewIdx) || 0)) : -1;
+
+    if (role || children.length > 0) {
+      const itemsHtml = children.map((ch, idx) => {
+        const isSubGrp = ch.type === "group" && !isLeafAcorn(ch);
+        const isAct = idx === activePreviewIdx;
+        const isVis = ch.visible !== false;
+        const isLck = Boolean(ch.locked);
+        return `
+          <div class="insp-item-row${isAct ? " is-active-preview" : ""}" data-item-row="${ch.id}">
+            <span class="insp-item-name" title="${escapeHtml(ch.name)}">${escapeHtml(ch.name)}</span>
+            <div class="insp-item-actions">
+              ${canPreview ? `<button type="button" class="insp-item-btn${isAct ? " is-on" : ""}" data-item-act="preview" data-item-id="${ch.id}" data-item-idx="${idx}" title="Preview on canvas">&bull;</button>` : ""}
+              <button type="button" class="insp-item-btn" data-item-act="open" data-item-id="${ch.id}" title="${isSubGrp ? "Focus Inside" : "Select Acorn"}">&rarr;</button>
+              <button type="button" class="insp-item-btn" data-item-act="up" data-item-id="${ch.id}" ${idx === 0 ? "disabled" : ""} title="Move Up">&#9650;</button>
+              <button type="button" class="insp-item-btn" data-item-act="down" data-item-id="${ch.id}" ${idx === children.length - 1 ? "disabled" : ""} title="Move Down">&#9660;</button>
+              <button type="button" class="insp-item-btn" data-item-act="rename" data-item-id="${ch.id}" title="Rename">&#9998;</button>
+              <button type="button" class="insp-item-btn" data-item-act="duplicate" data-item-id="${ch.id}" title="Duplicate">&#10697;</button>
+              <button type="button" class="insp-item-btn${isVis ? " is-on" : ""}" data-item-act="visible" data-item-id="${ch.id}" title="${isVis ? "Hide Item" : "Show Item"}">${isVis ? "&#128065;" : "&#9676;"}</button>
+              <button type="button" class="insp-item-btn${isLck ? " is-on" : ""}" data-item-act="lock" data-item-id="${ch.id}" title="${isLck ? "Unlock Item" : "Lock Item"}">${isLck ? "&#128274;" : "&#128275;"}</button>
+              <button type="button" class="insp-item-btn danger" data-item-act="delete" data-item-id="${ch.id}" title="Delete">&times;</button>
+            </div>
+          </div>`;
+      }).join("");
+
+      widgetItemsSectionHtml = `
+        <details class="insp-section" open id="insp-widget-items-sec">
+          <summary>Widget Guide &amp; Items (${children.length})</summary>
+          ${roleGuide ? `<div class="insp-widget-guide">${escapeHtml(roleGuide)}</div>` : `<div class="insp-widget-guide">Manage, reorder, or focus inside the child Acorns inside this Container.</div>`}
+          <div class="insp-items-list">${itemsHtml || `<p style="color:var(--text-dim);margin:0;font-size:11px;">No child Acorns yet.</p>`}</div>
+          ${addLabel
+            ? `<button type="button" class="btn primary" id="insp-add-widget-item" style="width:100%;">${escapeHtml(addLabel)}</button>`
+            : `<button type="button" class="btn" id="insp-add-child-acorn" style="width:100%;">+ Add Child ACORN</button>`
+          }
+        </details>`;
+    }
+
     attrsHtml += `
       <div class="prop-grid" style="padding-top:6px;border-top:1px solid var(--border);">
         <div class="prop-field" style="grid-column:span 2;">
@@ -566,8 +611,6 @@ export function renderInspector(studio, layer, onRender) {
             ${Object.entries(WIDGET_ROLE_LABELS).map(([k, lbl]) => `<option value="${k}" ${role === k ? "selected" : ""}>${escapeHtml(lbl)}</option>`).join("")}
           </select>
         </div>
-        ${roleGuide ? `<div class="insp-widget-guide" style="grid-column:span 2;">${escapeHtml(roleGuide)}</div>` : ""}
-        ${addLabel ? `<div style="grid-column:span 2;"><button type="button" class="btn btn-primary" id="insp-add-widget-item" style="width:100%;">${escapeHtml(addLabel)}</button></div>` : ""}
         ${role === "countdown" ? `<div class="prop-field" style="grid-column:span 2;"><label>Countdown Target Date/Time</label><input id="insp-cd-target" type="datetime-local" value="${escapeHtml((layer.targetDate || "2027-01-01T00:00").slice(0, 16))}"></div>` : ""}
         ${renderImageField({ id: "insp-cont-bg", label: "Container Background Image", value: layer.backgroundImage || "" })}
         <div class="prop-field"><label>Form Action URL</label><input id="insp-form-action" value="${escapeHtml(layer.formAction || "")}" placeholder="Leave empty for inline handler"></div>
@@ -584,9 +627,13 @@ export function renderInspector(studio, layer, onRender) {
 
   const canConvertComposite = Boolean(leafChild && COMPOSITE_EDITABLE_TYPES.has(leafChild.type));
   const canGlobal = isContainer || htmlTarget.type === "nav";
+  const panelHeaderHtml = isFocusedContainer
+    ? `Container: ${escapeHtml(layer.name)} <span class="doc-badge" style="font-size:9px;">Focused</span>`
+    : `${escapeHtml(layer.name)}${leafChild ? ' <span class="doc-badge" style="font-size:9px;">1:1 Leaf</span>' : ""}`;
 
   box.innerHTML = `
-    <div class="panel-header"><h3>${escapeHtml(layer.name)}${leafChild ? ' <span class="doc-badge" style="font-size:9px;">1:1 Leaf</span>' : ""}</h3></div>
+    <div class="panel-header"><h3>${panelHeaderHtml}</h3></div>
+    ${widgetItemsSectionHtml}
 
     <details class="insp-section" open>
       <summary>Layout &amp; Units</summary>
@@ -806,6 +853,46 @@ export function renderInspector(studio, layer, onRender) {
     if (roleEl) roleEl.onchange = (e) => { studio.setContainerWidgetRole(layer.id, e.target.value); onRender(); };
     const addWidgetBtn = box.querySelector("#insp-add-widget-item");
     if (addWidgetBtn) addWidgetBtn.onclick = () => { studio.appendCompositeItem(layer.id); onRender(); };
+    const addChildBtn = box.querySelector("#insp-add-child-acorn");
+    if (addChildBtn) addChildBtn.onclick = () => { studio.addAcornInsideContainer(layer.id, "text"); onRender(); };
+    box.querySelectorAll("[data-item-act]").forEach(btn => {
+      btn.onclick = () => {
+        const act = btn.dataset.itemAct;
+        const itemId = btn.dataset.itemId;
+        if (act === "preview") {
+          layer._previewIdx = Number(btn.dataset.itemIdx) || 0;
+          onRender();
+          return;
+        }
+        if (act === "open") {
+          const child = (layer.children || []).find(c => c.id === itemId);
+          if (!child) return;
+          const layerKey = layer.viewSyncId || layer.id;
+          if (!isFocusedContainer && !state.focusStack.includes(layerKey) && !state.focusStack.includes(layer.id)) {
+            state.focusStack.push(layerKey);
+          }
+          if (child.type === "group" && !isLeafAcorn(child)) {
+            state.focusStack.push(child.viewSyncId || child.id);
+            state.selectedIds = [];
+          } else {
+            state.selectedIds = [child.id];
+          }
+          onRender();
+          return;
+        }
+        if (act === "up") studio.reorderChildItem(layer.id, itemId, -1);
+        else if (act === "down") studio.reorderChildItem(layer.id, itemId, 1);
+        else if (act === "rename") {
+          const child = (layer.children || []).find(c => c.id === itemId);
+          const next = typeof prompt === "function" ? prompt("Rename Item:", child?.name || "") : null;
+          if (next && next.trim()) studio.renameAcorn(itemId, next.trim());
+        } else if (act === "duplicate") studio.duplicateChildItem(layer.id, itemId);
+        else if (act === "visible") studio.toggleChildItemProp(layer.id, itemId, "visible");
+        else if (act === "lock") studio.toggleChildItemProp(layer.id, itemId, "locked");
+        else if (act === "delete") studio.deleteChildItem(layer.id, itemId);
+        onRender();
+      };
+    });
     const cdTarget = box.querySelector("#insp-cd-target");
     if (cdTarget) cdTarget.oninput = (e) => updateProp("targetDate", e.target.value, true);
     bindImageField(box, "insp-cont-bg", `${layer.name} Background`, (val, _, skipSelf) => {

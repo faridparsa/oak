@@ -6,6 +6,13 @@ Meaningful changes only. Keep entries chronological; do not rewrite old history.
 
 ## 2026-12-04
 
+### Added (FEATURE-010)
+- Updated `renderContainerInnerChildren()` (`src/ui/canvasStage.js`, `src/styles/studio.css`) to render nested `type === "group"` sub-groups recursively with their styling and inner leaf ACORNs, and added live active-item canvas previews (`_previewIdx || 0`) for `carousel` (active slide + arrows + dots) and `tabs` (interactive tab-bar header + active tab panel).
+- Updated `renderInspector()` (`src/ui/inspector.js`) so focusing inside any non-leaf Container with no child selected displays the focused Container's full properties (`Container: <name> Focused`).
+- Added open top-of-Properties `Widget Guide & Items` `<details>` manager in Container Properties (`src/ui/inspector.js`, `src/styles/studio.css`) featuring the contextual guide banner, per-item actions (`preview`, `focus/select`, `up/down` reorder, `rename`, `duplicate`, `visible` toggle, `lock` toggle, `delete`), and prominent `+ Add Slide/Item/Tab/Tier/Testimonial` / `+ Add Child ACORN` buttons, backed by `reorderChildItem()`, `duplicateChildItem()`, `deleteChildItem()`, and `toggleChildItemProp()` (`src/core/state.js`) with cross-`VIEW` synchronization.
+- Added `isBehavioralOverflowScope()` (`src/ui/canvasStage.js`, `src/styles/studio.css`) switching off-bounds indicators to calm light-blue informational styling (`.is-info`, `ℹ N off-bounds (renders in widget)`) inside behavioral Containers (`carousel`, `tabs`, `accordion`, `pricing`, `testimonials`, `beforeafter`) and `overflow: "hidden" | "auto"` Containers while keeping yellow warnings on `VIEW`s and standard freeform Containers.
+- Added `tests/feature-010-canvas-subgroups-inspector.test.js` (`51/51` total tests passing; all `src/**/*.js` syntax checks verified).
+
 ### Added (FEATURE-009)
 - Refactored repetitive composite widgets (`carousel`, `accordion`, `beforeafter`) in `src/core/state.js`, `src/compiler/previewBuilder.js`, and `src/compiler/staticExporter.js` to use nested item Container sub-groups across all 4 `VIEW`s, and replaced implicit variant arrays inside `product` with a real editable `<select>` child Acorn.
 - Added in-app contextual role guides (`WIDGET_ROLE_GUIDE`), `appendCompositeItem()` (`+ Add Slide/Item/Tab/Tier/Testimonial` buttons in Inspector & `contextBar.js`), Container **Behavior / Widget Role** reassignment (`setContainerWidgetRole()`), multi-option `<select>` Dropdown Options editor, and `button.onClickAction` (`none`, `navigate`, `toggle-theme`, `submit-form`, `dismiss-parent`).

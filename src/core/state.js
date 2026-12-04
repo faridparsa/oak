@@ -312,6 +312,22 @@ export function createStudioState(initialProject = null, onChange = null) {
     return findAcornById(id, getLayers());
   }
 
+  function findNodeInActiveView(id) {
+    if (!id) return null;
+    const direct = findLayerById(id);
+    if (direct) return direct;
+    const pg = getCurrentPageAcorn();
+    const view = pg ? getViewAcorn(pg, state.currentViewport) : null;
+    if (!view) return null;
+    if (view.id === id) return view;
+    return findAcornById(id, view.children || []);
+  }
+
+  function resolveAcornRef(acornOrId) {
+    if (!acornOrId) return null;
+    return typeof acornOrId === "string" ? findNodeInActiveView(acornOrId) : acornOrId;
+  }
+
   function snapshotProjectSettings() {
     project.settings = {
       currentViewport: state.currentViewport,
@@ -648,7 +664,7 @@ export function createStudioState(initialProject = null, onChange = null) {
   }
 
   function renameAcorn(id, newName) {
-    const l = findLayerById(id);
+    const l = findNodeInActiveView(id);
     const trimmed = String(newName || "").trim();
     if (!l || !trimmed || l.name === trimmed) return false;
     l.name = trimmed;
@@ -1027,6 +1043,7 @@ export function createStudioState(initialProject = null, onChange = null) {
     } else if (type === "countdown") {
       layout = { mode: "flex-row", padding: 12, gap: 10, alignItems: "center", justifyContent: "space-between", gridCols: 4 };
       const defTarget = spec.targetDate || new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 16);
+      container.targetDate = defTarget;
       container.widgetMeta = { targetDate: defTarget };
       const unitW = Math.max(64, Math.round((innerW - 30) / 4));
       ["Days", "Hours", "Minutes", "Seconds"].forEach((unit, idx) => {
@@ -1092,7 +1109,7 @@ export function createStudioState(initialProject = null, onChange = null) {
   }
 
   function appendCompositeItem(containerOrId) {
-    const container = typeof containerOrId === "string" ? findLayerById(containerOrId) : containerOrId;
+    const container = resolveAcornRef(containerOrId);
     if (!container || container.type !== "group" || isLeafAcorn(container)) return null;
     const role = container.widgetRole;
     if (!["carousel", "accordion", "tabs", "pricing", "testimonials"].includes(role)) return null;
@@ -1110,7 +1127,7 @@ export function createStudioState(initialProject = null, onChange = null) {
   }
 
   function setContainerWidgetRole(containerOrId, role) {
-    const container = typeof containerOrId === "string" ? findLayerById(containerOrId) : containerOrId;
+    const container = resolveAcornRef(containerOrId);
     if (!container || container.type !== "group" || isLeafAcorn(container)) return false;
     if (role) container.widgetRole = role;
     else delete container.widgetRole;
@@ -1125,6 +1142,113 @@ export function createStudioState(initialProject = null, onChange = null) {
     if (container.isGlobal) syncGlobalAcornAcrossPages(container);
     recordHistory(`Set ${container.name} role to ${role || "Standard Container"}`);
     return true;
+  }
+
+  function reorderChildItem(containerOrId, itemId, dir) {
+    const container = resolveAcornRef(containerOrId);
+    if (!container || !Array.isArray(container.children)) return false;
+    const idx = container.children.findIndex(c => c.id === itemId);
+    const targetIdx = idx + dir;
+    if (idx === -1 || targetIdx < 0 || targetIdx >= container.children.length) return false;
+    [container.children[idx], container.children[targetIdx]] = [container.children[targetIdx], container.children[idx]];
+    syncZIndices(container.children);
+    reflowContainerChildren(container);
+
+    // Mirror order into matching containers across the other 3 VIEWs by viewSyncId
+    const page = getCurrentPageAcorn();
+    if (page && container.viewSyncId) {
+      const vsOrder = container.children.map(c => c.viewSyncId).filter(Boolean);
+      const findByVs = (list, vs) => {
+        for (const it of list || []) {
+          if (it.viewSyncId === vs) return it;
+          const sub = findByVs(it.children, vs);
+          if (sub) return sub;
+        }
+        return null;
+      };
+      for (const vk of VP_ORDER) {
+        if (vk === state.currentViewport) continue;
+        const v = getViewAcorn(page, vk);
+        const match = v ? findByVs(v.children, container.viewSyncId) : null;
+        if (match && Array.isArray(match.children)) {
+          match.children.sort((a, b) => {
+            const ia = a.viewSyncId ? vsOrder.indexOf(a.viewSyncId) : 9999;
+            const ib = b.viewSyncId ? vsOrder.indexOf(b.viewSyncId) : 9999;
+            return (ia === -1 ? 9999 : ia) - (ib === -1 ? 9999 : ib);
+          });
+          syncZIndices(match.children);
+          reflowContainerChildren(match);
+        }
+      }
+    }
+    if (container.syncId) syncComponentInstances(container);
+    if (container.isGlobal) syncGlobalAcornAcrossPages(container);
+    recordHistory(`Reordered ${container.children[targetIdx].name}`);
+    return true;
+  }
+
+  function duplicateChildItem(containerOrId, itemId) {
+    const container = resolveAcornRef(containerOrId);
+    if (!container || !Array.isArray(container.children)) return null;
+    const orig = container.children.find(c => c.id === itemId);
+    if (!orig) return null;
+    const copy = JSON.parse(JSON.stringify(orig));
+    const refreshIds = (node, pId) => {
+      node.id = createId("acorn");
+      node.parentId = pId;
+      node.viewSyncId = createId("vs");
+      node.children = node.children || [];
+      node.children.forEach(ch => refreshIds(ch, node.id));
+    };
+    refreshIds(copy, container.id);
+    copy.name = `${orig.name} Copy`;
+    copy.x = (orig.x || 0) + 16;
+    copy.y = (orig.y || 0) + 16;
+    copy.zIndex = container.children.length + 1;
+    syncLeafChildSize(copy);
+    container.children.push(copy);
+    reflowContainerChildren(container);
+    syncAddAcornToOtherViews(copy, container);
+    if (container.syncId) syncComponentInstances(container);
+    if (container.isGlobal) syncGlobalAcornAcrossPages(container);
+    recordHistory(`Duplicated ${orig.name}`);
+    return copy;
+  }
+
+  function deleteChildItem(containerOrId, itemId) {
+    const container = resolveAcornRef(containerOrId);
+    if (!container || !Array.isArray(container.children)) return false;
+    const idx = container.children.findIndex(c => c.id === itemId);
+    if (idx === -1) return false;
+    const [removed] = container.children.splice(idx, 1);
+    syncDeleteAcornAcrossViews([removed]);
+    syncZIndices(container.children);
+    reflowContainerChildren(container);
+    state.selectedIds = state.selectedIds.filter(id => id !== itemId);
+    if (container._previewIdx !== undefined && container._previewIdx >= container.children.length) {
+      container._previewIdx = Math.max(0, container.children.length - 1);
+    }
+    if (container.syncId) syncComponentInstances(container);
+    if (container.isGlobal) syncGlobalAcornAcrossPages(container);
+    recordHistory(`Deleted ${removed.name}`);
+    return true;
+  }
+
+  function toggleChildItemProp(containerOrId, itemId, prop) {
+    const container = resolveAcornRef(containerOrId);
+    const item = container?.children?.find(c => c.id === itemId);
+    if (!item) return false;
+    if (prop === "visible") {
+      item.visible = item.visible === false;
+      recordHistory(`Toggled ${item.name} in ${state.currentViewport}`);
+      return true;
+    }
+    if (prop === "locked") {
+      item.locked = !item.locked;
+      recordHistory(`${item.locked ? "Locked" : "Unlocked"} ${item.name}`);
+      return true;
+    }
+    return false;
   }
 
   function getGuides(vpKey = state.currentViewport) {
@@ -1213,7 +1337,7 @@ export function createStudioState(initialProject = null, onChange = null) {
   }
 
   function addAcornInsideContainer(containerOrId, type, opts = {}) {
-    const container = typeof containerOrId === "string" ? findLayerById(containerOrId) : containerOrId;
+    const container = resolveAcornRef(containerOrId);
     if (!container || container.type !== "group" || isLeafAcorn(container)) return null;
     const htmlNode = createHtmlElementNode(type, opts.overrides || {}, state.fgColor);
     const width = opts.width ?? htmlNode.width;
@@ -1863,6 +1987,7 @@ export function createStudioState(initialProject = null, onChange = null) {
     getLayers,
     setLayers,
     findLayerById,
+    findNodeInActiveView,
     getActiveCanvasDimensions,
     notify,
     recordHistory,
@@ -1871,6 +1996,10 @@ export function createStudioState(initialProject = null, onChange = null) {
     addHtmlElementAcorn,
     addAcornInsideContainer,
     appendCompositeItem,
+    reorderChildItem,
+    duplicateChildItem,
+    deleteChildItem,
+    toggleChildItemProp,
     setContainerWidgetRole,
     convertAcornToEditableContainer,
     getGuides,

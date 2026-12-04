@@ -739,26 +739,143 @@ function makeScopeResizable(studio, handle, scopeAcorn, dir, onRender) {
   };
 }
 
-function renderContainerInnerChildren(innerWrap, layer, renderCtx) {
+const BEHAVIORAL_OVERFLOW_ROLES = new Set([
+  "carousel",
+  "tabs",
+  "accordion",
+  "pricing",
+  "testimonials",
+  "beforeafter"
+]);
+
+export function isBehavioralOverflowScope(scopeAcorn) {
+  if (!scopeAcorn || scopeAcorn.type !== "group" || isLeafAcorn(scopeAcorn)) return false;
+  return (
+    BEHAVIORAL_OVERFLOW_ROLES.has(scopeAcorn.widgetRole) ||
+    scopeAcorn.overflow === "auto" ||
+    scopeAcorn.overflow === "hidden"
+  );
+}
+
+/**
+ * Recursively render nested children of a Container ACORN inside its canvas box,
+ * including specialized active-item previews for carousel and tabs widgets.
+ */
+export function renderContainerInnerChildren(innerWrap, layer, renderCtx = {}) {
   innerWrap.innerHTML = "";
-  (layer.children || [])
+  const visKids = (layer.children || [])
     .filter(c => c.visible !== false)
-    .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
-    .forEach(c => {
-      const cEl = document.createElement("div");
-      cEl.style.cssText = `position:absolute;left:${c.x || 0}px;top:${c.y || 0}px;width:${c.width || 160}px;height:${c.height || 32}px;opacity:${c.opacity ?? 1};transform:rotate(${c.rotation || 0}deg);overflow:${c.overflow || "hidden"};pointer-events:none;`;
-      const cLeaf = getLeafHtmlChild(c);
-      if (cLeaf) applyHtmlNodeVisual(cEl, cLeaf, renderCtx);
-      else if (c.type === "group") {
-        cEl.style.border = "1px dashed #3b82f6";
-        cEl.style.borderRadius = (c.radius ?? 8) + "px";
-        cEl.style.background = c.fill || "rgba(59,130,246,0.05)";
-        cEl.innerHTML = `<span class="acorn-group-badge">${escapeHtml(c.name)}</span>`;
-      } else {
-        applyHtmlNodeVisual(cEl, c, renderCtx);
-      }
-      innerWrap.appendChild(cEl);
+    .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+
+  const subGroups = visKids.filter(c => c.type === "group" && !isLeafAcorn(c));
+
+  if (layer.widgetRole === "carousel" && subGroups.length > 0) {
+    const activeIdx = Math.max(0, Math.min(subGroups.length - 1, Number(layer._previewIdx) || 0));
+    const activeSlide = subGroups[activeIdx];
+    const stage = document.createElement("div");
+    stage.className = "oak-canvas-carousel-stage";
+    stage.style.cssText = "position:relative;width:100%;height:100%;overflow:hidden;border-radius:inherit;";
+
+    const slideBox = document.createElement("div");
+    slideBox.className = "oak-canvas-subgroup oak-canvas-slide-active";
+    slideBox.style.cssText = `position:absolute;inset:8px;border-radius:${activeSlide.radius ?? 8}px;background:${activeSlide.fill || "#18181b"};opacity:${activeSlide.opacity ?? 1};overflow:hidden;pointer-events:none;`;
+    if (activeSlide.borderWidth && Number(activeSlide.borderWidth) > 0) {
+      slideBox.style.border = `${activeSlide.borderWidth}px solid ${activeSlide.borderColor || "#3f3f46"}`;
+    }
+    renderContainerInnerChildren(slideBox, activeSlide, renderCtx);
+    stage.appendChild(slideBox);
+
+    const prevArrow = document.createElement("span");
+    prevArrow.className = "oak-canvas-car-arrow prev";
+    prevArrow.textContent = "‹";
+    const nextArrow = document.createElement("span");
+    nextArrow.className = "oak-canvas-car-arrow next";
+    nextArrow.textContent = "›";
+    const dots = document.createElement("div");
+    dots.className = "oak-canvas-car-dots";
+    subGroups.forEach((_, idx) => {
+      const d = document.createElement("span");
+      d.className = `oak-canvas-car-dot${idx === activeIdx ? " is-active" : ""}`;
+      dots.appendChild(d);
     });
+    stage.append(prevArrow, nextArrow, dots);
+    innerWrap.appendChild(stage);
+    return;
+  }
+
+  if (layer.widgetRole === "tabs" && subGroups.length > 0) {
+    const activeIdx = Math.max(0, Math.min(subGroups.length - 1, Number(layer._previewIdx) || 0));
+    const wrap = document.createElement("div");
+    wrap.className = "oak-canvas-tabs";
+    wrap.style.cssText = "display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;pointer-events:none;";
+
+    const bar = document.createElement("div");
+    bar.className = "oak-canvas-tabbar";
+    subGroups.forEach((tg, idx) => {
+      const tKids = (tg.children || []).filter(k => k.visible !== false);
+      const tNode = tKids.find(k => ["heading", "button"].includes((getLeafHtmlChild(k) || k).type)) || tKids[0];
+      const lbl = tNode ? ((getLeafHtmlChild(tNode) || tNode).text || tg.name) : tg.name;
+      const pill = document.createElement("span");
+      pill.className = `oak-canvas-tabbtn${idx === activeIdx ? " is-active" : ""}`;
+      pill.textContent = lbl || `Tab ${idx + 1}`;
+      bar.appendChild(pill);
+    });
+    wrap.appendChild(bar);
+
+    const activeTab = subGroups[activeIdx];
+    const panel = document.createElement("div");
+    panel.className = "oak-canvas-tabpanel";
+    const tabKids = (activeTab.children || []).filter(k => k.visible !== false).sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+    const titleIdx = tabKids.findIndex(k => ["heading", "button"].includes((getLeafHtmlChild(k) || k).type));
+    const bodyKids = titleIdx >= 0 && tabKids.length > 1 ? tabKids.filter((_, ki) => ki !== titleIdx) : tabKids;
+    bodyKids.forEach(k => {
+      const kEl = document.createElement("div");
+      kEl.style.cssText = `position:relative;width:100%;min-height:${Math.max(24, k.height || 32)}px;opacity:${k.opacity ?? 1};overflow:${k.overflow || "hidden"};`;
+      const kLeaf = getLeafHtmlChild(k);
+      if (kLeaf) applyHtmlNodeVisual(kEl, kLeaf, renderCtx);
+      else if (k.type === "group") renderContainerInnerChildren(kEl, k, renderCtx);
+      else applyHtmlNodeVisual(kEl, k, renderCtx);
+      panel.appendChild(kEl);
+    });
+    wrap.appendChild(panel);
+    innerWrap.appendChild(wrap);
+    return;
+  }
+
+  visKids.forEach(c => {
+    const cEl = document.createElement("div");
+    cEl.style.cssText = `position:absolute;left:${c.x || 0}px;top:${c.y || 0}px;width:${c.width || 160}px;height:${c.height || 32}px;opacity:${c.opacity ?? 1};transform:rotate(${c.rotation || 0}deg);overflow:${c.overflow || "hidden"};pointer-events:none;`;
+    const cLeaf = getLeafHtmlChild(c);
+    if (cLeaf) {
+      applyHtmlNodeVisual(cEl, cLeaf, renderCtx);
+    } else if (c.type === "group") {
+      cEl.className = "oak-canvas-subgroup";
+      cEl.style.borderRadius = (c.radius ?? 8) + "px";
+      cEl.style.background = c.fill || "rgba(59,130,246,0.04)";
+      if (c.borderWidth && Number(c.borderWidth) > 0) {
+        cEl.style.border = `${c.borderWidth}px solid ${c.borderColor || "#e2e8f0"}`;
+      } else {
+        cEl.style.border = "1px dashed rgba(59,130,246,0.45)";
+      }
+      if (c.backgroundImage) {
+        cEl.style.backgroundImage = `url('${c.backgroundImage}')`;
+        cEl.style.backgroundSize = c.backgroundSize || "cover";
+        cEl.style.backgroundPosition = c.backgroundPosition || "50% 50%";
+        cEl.style.backgroundRepeat = "no-repeat";
+      }
+      if (Array.isArray(c.children) && c.children.length > 0) {
+        const subWrap = document.createElement("div");
+        subWrap.style.cssText = "position:relative;width:100%;height:100%;overflow:hidden;border-radius:inherit;pointer-events:none;";
+        renderContainerInnerChildren(subWrap, c, renderCtx);
+        cEl.appendChild(subWrap);
+      } else {
+        cEl.innerHTML = `<span class="acorn-group-badge">${escapeHtml(c.name)}</span>`;
+      }
+    } else {
+      applyHtmlNodeVisual(cEl, c, renderCtx);
+    }
+    innerWrap.appendChild(cEl);
+  });
 }
 
 export function renderCanvasStage(studio, onRender) {
@@ -871,6 +988,7 @@ export function renderCanvasStage(studio, onRender) {
     .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
 
   const overflowItems = [];
+  const infoOverflowMode = isFocusedChild && isBehavioralOverflowScope(scopeAcorn);
 
   scopeItems.forEach(layer => {
     const el = document.createElement("div");
@@ -887,7 +1005,7 @@ export function renderCanvasStage(studio, onRender) {
       const hasClippedChildren = (layer.children || []).some(
         c => c.visible !== false && ((c.x || 0) < 0 || (c.y || 0) < 0 || ((c.x || 0) + (c.width || 0)) > gw || ((c.y || 0) + (c.height || 0)) > gh)
       );
-      if (hasClippedChildren) el.classList.add("has-clipped");
+      if (hasClippedChildren) el.classList.add(isBehavioralOverflowScope(layer) ? "has-clipped-info" : "has-clipped");
       const innerWrap = document.createElement("div");
       innerWrap.style.cssText = "position:relative;width:100%;height:100%;overflow:hidden;border-radius:inherit;pointer-events:none;";
       renderContainerInnerChildren(innerWrap, layer, {
@@ -911,7 +1029,10 @@ export function renderCanvasStage(studio, onRender) {
       badge.className = "acorn-group-badge";
       badge.style.cssText = "position:absolute;top:4px;left:6px;z-index:2;pointer-events:none;opacity:0.85;";
       const modeTag = layer.layout?.mode && layer.layout.mode !== "freeform" ? ` · ${layer.layout.mode}` : "";
-      badge.textContent = `${layer.name}${modeTag}${layer.syncId ? " · Sync" : ""}${hasClippedChildren ? " · ⚠ clipped" : ""}`;
+      const clipTag = hasClippedChildren
+        ? (isBehavioralOverflowScope(layer) ? " · ℹ off-bounds" : " · ⚠ clipped")
+        : "";
+      badge.textContent = `${layer.name}${modeTag}${layer.syncId ? " · Sync" : ""}${clipTag}`;
       el.appendChild(badge);
     }
 
@@ -926,6 +1047,7 @@ export function renderCanvasStage(studio, onRender) {
     if (isOutOfBounds) {
       overflowItems.push({ x: dx, y: dy, width: dw, height: dh });
       el.classList.add("acorn-overflow-item");
+      if (infoOverflowMode) el.classList.add("acorn-overflow-info");
     }
 
     el.style.left = dx + "px";
@@ -980,19 +1102,28 @@ export function renderCanvasStage(studio, onRender) {
     const maxX = Math.max(canvasW, ...overflowItems.map(i => i.x + i.width));
     const maxY = Math.max(canvasH, ...overflowItems.map(i => i.y + i.height));
     const bound = document.createElement("div");
-    bound.className = "acorn-overflow-boundary";
+    bound.className = `acorn-overflow-boundary${infoOverflowMode ? " is-info" : ""}`;
     bound.style.left = (minX - 4) + "px";
     bound.style.top = (minY - 4) + "px";
     bound.style.width = (maxX - minX + 8) + "px";
     bound.style.height = (maxY - minY + 8) + "px";
-    bound.innerHTML = `<span class="acorn-overflow-label">&#9888; ${overflowItems.length} Acorn${overflowItems.length > 1 ? "s" : ""} outside view</span>`;
+    bound.innerHTML = infoOverflowMode
+      ? `<span class="acorn-overflow-label">&#8505; ${overflowItems.length} off-bounds (renders in widget)</span>`
+      : `<span class="acorn-overflow-label">&#9888; ${overflowItems.length} Acorn${overflowItems.length > 1 ? "s" : ""} outside view</span>`;
     canvas.appendChild(bound);
     if (alertBadge) {
       alertBadge.style.display = "inline-flex";
-      alertBadge.textContent = `⚠ ${overflowItems.length} outside view`;
+      alertBadge.classList.toggle("is-info", infoOverflowMode);
+      alertBadge.textContent = infoOverflowMode
+        ? `ℹ ${overflowItems.length} off-bounds (renders in widget)`
+        : `⚠ ${overflowItems.length} outside view`;
+      alertBadge.title = infoOverflowMode
+        ? "Acorns outside the container box still render inside this widget"
+        : "Some Acorns extend outside the viewing area";
     }
   } else if (alertBadge) {
     alertBadge.style.display = "none";
+    alertBadge.classList.remove("is-info");
   }
 
   if (isFocusedChild && scopeAcorn) {

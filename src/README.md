@@ -17,8 +17,9 @@ Contains the zero-build, local-first **oak** web studio implementation using nat
 | `storage/indexedDbStore.js` | Local-first `IndexedDB` persistence (`oak_studio_db`) and debounced auto-saver. |
 | `ui/renderElement.js` | Shared DOM renderer for v1.0 HTML element visuals and escaping. |
 | `ui/contextBar.js` | Dynamic context bar for tool hints, rotation, alignment, grouping, and duplication/deletion. |
-| `ui/leftPanel.js` | Left panel tabs (`Layers` expand/collapse + drag-and-drop, `Components`, `History`). |
-| `ui/inspector.js` | Right Inspector (Layering, Position, geometry, HTML element properties, Page linking, Sync/Unlink). |
+| `ui/leftPanel.js` | Left panel tabs (`Acorns` expand/collapse + inline rename + drag-and-drop, `Saved Acorns`, `History`). |
+| `ui/inspector.js` | Right panel `Properties` tab (collapsible Layout & Units, Typography & Color, Box & Effects, HTML Attributes & Sync). |
+| `ui/navigationPanel.js` | Right panel `Navigation` tab for single-source-of-truth menu, dropdown, orientation, and mobile collapse management. |
 | `ui/canvasStage.js` | Center stage with device mockups, Expand/Collapse, 8-handle resize, rotation, inline editing, Site Map, and Focus/Go Back transitions. |
 | `ui/modals.js` | Responsive Map 4-viewport analyzer modal and Static HTML/CSS `.zip` Export modal. |
 | `compiler/previewBuilder.js` | Live new-tab `PREVIEW` generator (`100%` width responsive reflow, page switching, interactive forms). |

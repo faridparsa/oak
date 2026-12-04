@@ -1,13 +1,14 @@
-import { getPageAcorns } from "../core/schema.js";
+import { ensureProjectNavigation, getPageAcorns } from "../core/schema.js";
 
 /**
  * Build a self-contained HTML string for the live new-tab PREVIEW window.
  */
 export function buildPreviewTabHtml(project, startPageId = null) {
   const pages = getPageAcorns(project.root);
+  const navigation = ensureProjectNavigation(project);
   const startId = startPageId && pages.some(p => p.id === startPageId) ? startPageId : pages[0]?.id;
   const closeScript = "<" + "/script>";
-  const payload = JSON.stringify({ pages, startId }).replace(new RegExp("<" + "/script", "gi"), "<\\/script");
+  const payload = JSON.stringify({ pages, startId, navigation }).replace(new RegExp("<" + "/script", "gi"), "<\\/script");
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -24,7 +25,7 @@ export function buildPreviewTabHtml(project, startPageId = null) {
     .pv-pill:hover { background: #3f3f46; }
     .pv-pill.active { background: #2563eb; border-color: #3b82f6; color: #fff; }
     .pv-url { font-size: 12px; color: #a1a1aa; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .pv-stage { position: relative; width: 100%; min-height: calc(100vh - 44px); background: #ffffff; overflow: hidden; }
+    .pv-stage { position: relative; width: 100%; min-height: calc(100vh - 44px); background: #ffffff; overflow-x: hidden; container-type: inline-size; }
     .pv-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #18181b; color: #fff; padding: 9px 18px; border-radius: 999px; font-size: 12.5px; font-weight: 500; box-shadow: 0 10px 28px rgba(0,0,0,0.35); display: none; z-index: 200; }
     .pv-toast.show { display: block; }
   </style>
@@ -52,18 +53,105 @@ export function buildPreviewTabHtml(project, startPageId = null) {
       if (w < 1360) return "wide";
       return "xwide";
     }
-    function buildNode(node, box, scaleX) {
+    function applyBoxEffects(el, node) {
+      if (node.fontFamily) el.style.fontFamily = node.fontFamily;
+      if (node.textAlign) el.style.textAlign = node.textAlign;
+      if (node.lineHeight) el.style.lineHeight = String(node.lineHeight);
+      if (node.letterSpacing) el.style.letterSpacing = node.letterSpacing + "px";
+      if (node.borderWidth) el.style.border = node.borderWidth + "px solid " + (node.borderColor || "#cbd5e1");
+      if (node.overflow) el.style.overflow = node.overflow;
+      const sh = { sm: "0 2px 8px rgba(0,0,0,0.1)", md: "0 8px 20px rgba(0,0,0,0.16)", lg: "0 16px 36px rgba(0,0,0,0.22)" };
+      if (node.boxShadow && sh[node.boxShadow]) el.style.boxShadow = sh[node.boxShadow];
+    }
+    function buildNavNode(el, node, pageW) {
+      const menus = DATA.navigation?.menus || [];
+      const menu = menus.find(m => m.id === (node.menuId || DATA.navigation?.activeMenuId)) || menus[0] || { brandLabel: "oak Site", orientation: "horizontal", mobileMode: "dots", items: [] };
+      const isVertical = menu.orientation === "vertical";
+      const isMobile = pageW <= 640;
+      el.style.background = node.fill || "#ffffff";
+      el.style.color = node.color || "#18181b";
+      el.style.borderRadius = (node.radius ?? 8) + "px";
+      el.style.border = "1px solid #e2e8f0";
+      el.style.display = "flex";
+      el.style.flexDirection = isVertical ? "column" : "row";
+      el.style.alignItems = isVertical ? "stretch" : "center";
+      el.style.justifyContent = isVertical ? "flex-start" : "space-between";
+      el.style.padding = isVertical ? "14px 12px" : "0 16px";
+      el.style.gap = "12px";
+
+      const brand = document.createElement("strong");
+      brand.textContent = menu.brandLabel || "oak Site";
+      brand.style.fontSize = "14px";
+      el.appendChild(brand);
+
+      const listWrap = document.createElement("div");
+      listWrap.style.cssText = "display:flex;flex-direction:" + (isVertical ? "column" : "row") + ";gap:" + (isVertical ? "8px" : "14px") + ";align-items:" + (isVertical ? "flex-start" : "center") + ";flex:1;justify-content:" + (isVertical ? "flex-start" : "center") + ";";
+      const items = menu.items || [];
+      const shown = (isMobile && !isVertical && menu.mobileMode !== "bottom-tabs") ? items.slice(0, 2) : items;
+      shown.forEach(it => {
+        const a = document.createElement("a");
+        a.textContent = it.label + (it.children && it.children.length ? " ▾" : "");
+        a.href = it.href || "#";
+        a.style.cssText = "color:inherit;text-decoration:none;font-size:" + (node.fontSize || 13) + "px;font-weight:" + (node.fontWeight || "500") + ";cursor:pointer;";
+        a.onclick = (ev) => {
+          if (it.linkTo) { ev.preventDefault(); renderPage(it.linkTo); }
+        };
+        listWrap.appendChild(a);
+      });
+      if (isMobile && !isVertical && items.length > 2) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = menu.mobileMode === "hamburger" ? "☰" : "⋯";
+        btn.style.cssText = "border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:2px 8px;cursor:pointer;font-weight:700;";
+        btn.onclick = () => showToast("Menu: " + items.map(i => i.label).join(" · "));
+        listWrap.appendChild(btn);
+      }
+      el.appendChild(listWrap);
+
+      if (menu.cta && menu.cta.label) {
+        const cta = document.createElement("button");
+        cta.type = "button";
+        cta.textContent = menu.cta.label;
+        cta.style.cssText = "background:#2563eb;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;";
+        cta.onclick = () => { if (menu.cta.linkTo) renderPage(menu.cta.linkTo); else showToast(menu.cta.label); };
+        el.appendChild(cta);
+      }
+    }
+    function buildNode(node, box, scaleX, pageW, inFlow = false) {
       if (!node || !box || node.visible === false) return null;
       const el = document.createElement("div");
-      el.style.position = "absolute";
-      el.style.left = Math.round(box.x) + "px";
-      el.style.top = Math.round(box.y) + "px";
-      el.style.width = Math.round(box.width) + "px";
-      el.style.height = Math.round(box.height) + "px";
+      if (inFlow) {
+        el.style.position = "relative";
+        el.style.width = node.sizing?.widthMode === "fill" ? "100%" : (Math.round(box.width) + "px");
+        el.style.minHeight = Math.round(box.height) + "px";
+      } else {
+        el.style.position = "absolute";
+        el.style.left = Math.round(box.x) + "px";
+        el.style.top = Math.round(box.y) + "px";
+        el.style.width = Math.round(box.width) + "px";
+        el.style.height = Math.round(box.height) + "px";
+      }
       el.style.zIndex = node.zIndex || 1;
       el.style.opacity = node.opacity ?? 1;
       if (node.rotation) el.style.transform = "rotate(" + node.rotation + "deg)";
       if (node.type === "group") {
+        el.style.containerType = "inline-size";
+        const layout = node.layout || { mode: "freeform", padding: 12, gap: 12, alignItems: "stretch", justifyContent: "flex-start", gridCols: 2 };
+        const isFlowContainer = layout.mode && layout.mode !== "freeform" && !(node.children && node.children.length === 1 && node.children[0].type !== "group");
+        if (isFlowContainer) {
+          if (layout.mode === "grid") {
+            el.style.display = "grid";
+            el.style.gridTemplateColumns = "repeat(" + (pageW <= 640 ? 1 : (layout.gridCols || 2)) + ", minmax(0, 1fr))";
+          } else {
+            el.style.display = "flex";
+            el.style.flexDirection = layout.mode === "flex-col" ? "column" : "row";
+            if (layout.mode === "flex-row") el.style.flexWrap = "wrap";
+          }
+          el.style.padding = (layout.padding ?? 12) + "px";
+          el.style.gap = (layout.gap ?? 12) + "px";
+          el.style.alignItems = layout.alignItems || "stretch";
+          el.style.justifyContent = layout.justifyContent || "flex-start";
+        }
         const bw = node.width || 320;
         const bh = node.height || 180;
         const sx = box.width / bw;
@@ -73,9 +161,11 @@ export function buildPreviewTabHtml(project, startPageId = null) {
           const cy = Math.round((c.y || 0) * sy);
           const cw = Math.round((c.width || 120) * sx);
           const ch = Math.round((c.height || 32) * sy);
-          const child = buildNode(c, { x: cx, y: cy, width: Math.max(12, cw), height: Math.max(4, ch) }, sx);
+          const child = buildNode(c, { x: cx, y: cy, width: Math.max(12, cw), height: Math.max(4, ch) }, sx, pageW, isFlowContainer);
           if (child) el.appendChild(child);
         });
+      } else if (node.type === "nav") {
+        buildNavNode(el, node, pageW);
       } else if (node.type === "shape" || node.type === "circle") {
         el.style.background = node.fill || "#e2e8f0";
         el.style.border = node.stroke ? "1px solid " + node.stroke : "none";
@@ -89,7 +179,7 @@ export function buildPreviewTabHtml(project, startPageId = null) {
         el.style.fontSize = fs + "px";
         el.style.fontWeight = node.fontWeight || (node.type === "heading" ? "700" : "400");
         el.style.color = node.color || "#18181b";
-        el.style.lineHeight = "1.35";
+        el.style.lineHeight = String(node.lineHeight || 1.35);
         if (node.type === "navlink") { el.style.textDecoration = "underline"; el.style.textUnderlineOffset = "4px"; }
       } else if (node.type === "list") {
         const items = (node.text || "Item 1\\nItem 2\\nItem 3").split("\\n").filter(Boolean);
@@ -118,7 +208,8 @@ export function buildPreviewTabHtml(project, startPageId = null) {
         el.textContent = node.text || "";
       } else if (node.type === "image") {
         el.style.backgroundImage = "url('" + (node.src || "") + "')";
-        el.style.backgroundSize = "cover";
+        el.style.backgroundSize = node.objectFit === "contain" ? "contain" : (node.objectFit === "fill" ? "100% 100%" : "cover");
+        el.style.backgroundRepeat = "no-repeat";
         el.style.backgroundPosition = "50% 50%";
         el.style.borderRadius = (node.radius || 0) + "px";
         el.style.filter = "brightness(" + (node.brightness ?? 100) + "%) contrast(" + (node.contrast ?? 100) + "%) saturate(" + (node.saturate ?? 100) + "%)";
@@ -134,6 +225,8 @@ export function buildPreviewTabHtml(project, startPageId = null) {
         const inp = document.createElement(isMulti ? "textarea" : "input");
         if (!isMulti) inp.type = node.type === "textbox" ? "text" : node.type;
         inp.placeholder = node.placeholder || "Type here...";
+        if (node.required) inp.required = true;
+        if (node.disabled) inp.disabled = true;
         inp.style.cssText = "width:100%;height:100%;box-sizing:border-box;background:#fff;border:1px solid #cbd5e1;border-radius:" + (node.radius ?? 7) + "px;padding:8px 10px;font-size:12px;color:#18181b;font-family:inherit;resize:none;";
         el.appendChild(inp);
       } else if (node.type === "checkbox" || node.type === "radio") {
@@ -172,6 +265,7 @@ export function buildPreviewTabHtml(project, startPageId = null) {
         const rows = node.rows || [["Cell", "Cell", "Cell"]];
         el.innerHTML = '<table style="width:100%;height:100%;border-collapse:collapse;font-size:12px;color:#334155;"><tr>' + cols.map(h => '<th style="border:1px solid #e2e8f0;background:#f8fafc;padding:6px 10px;text-align:left;">' + h + '</th>').join("") + '</tr>' + rows.map(r => '<tr>' + r.map(cell => '<td style="border:1px solid #e2e8f0;padding:6px 10px;">' + cell + '</td>').join("") + '</tr>').join("") + '</table>';
       }
+      applyBoxEffects(el, node);
       if (node.linkTo) {
         el.style.cursor = "pointer";
         el.onclick = (e) => { e.stopPropagation(); renderPage(node.linkTo); };
@@ -217,7 +311,7 @@ export function buildPreviewTabHtml(project, startPageId = null) {
       let maxBottom = page.height || 540;
       placed.forEach(({ node, box }) => {
         maxBottom = Math.max(maxBottom, box.y + box.height + 40);
-        const dom = buildNode(node, box, box.width / Math.max(1, node.width || 120));
+        const dom = buildNode(node, box, box.width / Math.max(1, node.width || 120), pageW, false);
         if (dom) stage.appendChild(dom);
       });
       stage.style.height = maxBottom + "px";

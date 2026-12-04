@@ -1,4 +1,6 @@
 import {
+  DEFAULT_CHILD_SIZING,
+  DEFAULT_CONTAINER_LAYOUT,
   DEFAULT_RULER_ENABLED,
   DEFAULT_VIEW_HEIGHT,
   DEFAULT_VIEWPORT,
@@ -13,6 +15,7 @@ import {
   createHtmlElementNode,
   createId,
   deletePageAcornFromProject,
+  ensureProjectNavigation,
   findAcornById,
   getFlatContentNodes,
   getLeafHtmlChild,
@@ -20,11 +23,15 @@ import {
   getScopeAcorn,
   getViewAcorn,
   isLeafAcorn,
+  layoutContainerChildrenForWidth,
   linkAcornTree,
+  reflowContainerChildren,
   setAcornBox,
   syncLeafChildSize,
   wrapInLeafAcorn
 } from "./schema.js";
+
+export { layoutContainerChildrenForWidth, reflowContainerChildren };
 
 /** Snap a value to the 16px grid when snap is active and Alt bypass is not pressed. */
 export function snapValue(val, snapActive, altBypass = false, min = 0) {
@@ -122,71 +129,6 @@ export function syncZIndices(list) {
 }
 
 /**
- * Recursively resize and reflow children inside a Container Acorn (`type === "group"` and not a 1:1 Leaf)
- * when the container's width changes from `oldW` to `newW` during VIEW sync.
- */
-export function layoutContainerChildrenForWidth(container, oldW, newW, isNarrowing = newW < oldW) {
-  if (!container) return;
-  if (isLeafAcorn(container)) {
-    syncLeafChildSize(container);
-    return;
-  }
-  if (container.type !== "group" || !Array.isArray(container.children) || container.children.length === 0) {
-    return;
-  }
-
-  const baseOldW = Math.max(1, oldW || container.width || 160);
-  const targetNewW = Math.max(1, newW || container.width || 160);
-
-  if (isNarrowing) {
-    const pad = Math.min(12, Math.floor(targetNewW / 4));
-    const maxChildW = Math.max(1, targetNewW - pad * 2);
-    const sorted = [...container.children].sort((a, b) => (a.y || 0) - (b.y || 0) || (a.x || 0) - (b.x || 0));
-    let cursorY = pad;
-    let prevSrcBottom = 0;
-
-    for (const ch of sorted) {
-      const childOldW = ch.width || 120;
-      const childNewW = Math.min(maxChildW, Math.max(16, childOldW));
-      const origY = ch.y || 0;
-      const origH = ch.height || 32;
-
-      ch.x = pad;
-      ch.y = origY >= prevSrcBottom ? Math.max(cursorY, origY) : cursorY;
-      ch.width = childNewW;
-
-      if (ch.type === "group" && !isLeafAcorn(ch)) {
-        layoutContainerChildrenForWidth(ch, childOldW, childNewW, true);
-      } else {
-        syncLeafChildSize(ch);
-      }
-
-      const finalH = ch.height || origH;
-      cursorY = ch.y + finalH + 12;
-      prevSrcBottom = Math.max(prevSrcBottom, origY + origH);
-    }
-
-    container.height = Math.max(container.height || 0, cursorY);
-    return;
-  }
-
-  const sx = targetNewW / baseOldW;
-  for (const ch of container.children) {
-    const childOldW = ch.width || 120;
-    const scaledX = Math.min(Math.max(0, targetNewW - 1), Math.max(0, Math.round((ch.x || 0) * sx)));
-    const scaledW = Math.min(Math.max(1, targetNewW - scaledX), Math.max(16, Math.round(childOldW * sx)));
-    ch.x = scaledX;
-    ch.width = scaledW;
-
-    if (ch.type === "group" && !isLeafAcorn(ch)) {
-      layoutContainerChildrenForWidth(ch, childOldW, scaledW, false);
-    } else {
-      syncLeafChildSize(ch);
-    }
-  }
-}
-
-/**
  * Infer CSS responsive rule for a single Acorn across all 4 VIEWs of a PAGE.
  */
 export function inferAcornResponsiveRule(layer, page) {
@@ -224,18 +166,27 @@ export function inferAcornResponsiveRule(layer, page) {
   const ratios = visSamples.map(s => s.width / Math.max(1, s.height));
   const aspectLocked = (Math.max(...ratios) - Math.min(...ratios)) <= 0.08 && wSpan > 20;
 
-  let widthRule = `clamp(${Math.min(...ws)}px, ${Math.round((avgW / 960) * 100)}%, ${Math.max(...ws)}px)`;
+  let widthRule = `clamp(${(Math.min(...ws) / 16).toFixed(2)}rem, ${Math.round((avgW / 960) * 100)}cqi, ${(Math.max(...ws) / 16).toFixed(2)}rem)`;
   const cssParts = [];
+  if (layer.type === "group" && !isLeafAcorn(layer)) {
+    const lm = layer.layout?.mode || "freeform";
+    cssParts.push("container-type: inline-size;");
+    if (lm === "flex-row" || lm === "flex-col") {
+      cssParts.push(`display: flex; flex-direction: ${lm === "flex-col" ? "column" : "row"}; gap: ${((layer.layout?.gap ?? 12) / 16).toFixed(2)}rem;`);
+    } else if (lm === "grid") {
+      cssParts.push(`display: grid; grid-template-columns: repeat(${layer.layout?.gridCols || 2}, minmax(0, 1fr)); gap: ${((layer.layout?.gap ?? 12) / 16).toFixed(2)}rem;`);
+    }
+  }
   if (edgeToEdge) {
     widthRule = "100% (edge-to-edge)";
     cssParts.push("width: 100%;");
   } else if (lmConst && rmConst && visSamples.length >= 2) {
     const inset = Math.round(visSamples[0].x + visSamples[0].rm);
-    widthRule = `calc(100% - ${inset}px)`;
-    cssParts.push(`width: calc(100% - ${inset}px);`);
+    widthRule = `calc(100% - ${(inset / 16).toFixed(2)}rem)`;
+    cssParts.push(`width: calc(100% - ${(inset / 16).toFixed(2)}rem);`);
   } else if (wSpan <= 8) {
-    widthRule = `Fixed ${avgW}px`;
-    cssParts.push(`width: ${avgW}px; max-width: 100%;`);
+    widthRule = `min(100%, ${avgW}px)`;
+    cssParts.push(`width: min(100%, ${(avgW / 16).toFixed(2)}rem);`);
   } else {
     cssParts.push(`width: ${widthRule};`);
   }
@@ -260,11 +211,16 @@ export function inferAcornResponsiveRule(layer, page) {
   return { samples, visRule, widthRule, anchorRule, aspectLocked, css: cssParts.join(" ") };
 }
 
-const NON_LAYOUT_ACORN_KEYS = new Set(["name", "opacity", "linkTo"]);
+const NON_LAYOUT_ACORN_KEYS = new Set([
+  "name", "opacity", "linkTo", "unitMode", "overflow", "boxShadow",
+  "borderWidth", "borderColor", "fill", "radius", "layout", "sizing", "widthPercent"
+]);
 const NON_LAYOUT_HTML_KEYS = new Set([
-  "name", "text", "placeholder", "fontSize", "fontWeight", "color",
-  "fill", "stroke", "radius", "opacity", "src", "brightness",
-  "contrast", "saturate", "shadow", "linkTo", "columns", "rows"
+  "name", "text", "placeholder", "fontFamily", "fontSize", "fontWeight",
+  "textAlign", "lineHeight", "letterSpacing", "color", "fill", "stroke",
+  "borderWidth", "borderColor", "radius", "boxShadow", "overflow", "opacity",
+  "src", "alt", "objectFit", "href", "target", "required", "disabled", "menuId",
+  "brightness", "contrast", "saturate", "shadow", "linkTo", "columns", "rows"
 ]);
 
 /**
@@ -273,6 +229,7 @@ const NON_LAYOUT_HTML_KEYS = new Set([
  */
 export function createStudioState(initialProject = null, onChange = null) {
   let project = initialProject || createDefaultOakProject();
+  ensureProjectNavigation(project);
   const initialPage = getPageAcorns(project.root)[0];
 
   const state = {
@@ -280,6 +237,7 @@ export function createStudioState(initialProject = null, onChange = null) {
     get root() { return project.root; },
     get pages() { return getPageAcorns(project.root); },
     get components() { return project.components; },
+    get navigation() { return ensureProjectNavigation(project); },
     currentViewport: project.settings?.currentViewport || DEFAULT_VIEWPORT,
     pageExpandMode: "scroll",
     activeTool: "select",
@@ -295,6 +253,7 @@ export function createStudioState(initialProject = null, onChange = null) {
     fgColor: "#2563eb",
     bgColor: "#ffffff",
     leftTab: "layers",
+    rightTab: "properties",
     historyStates: [],
     historyIdx: 0,
     lastFocusOrigin: { xPct: 50, yPct: 50 }
@@ -365,6 +324,7 @@ export function createStudioState(initialProject = null, onChange = null) {
 
   function loadProject(nextProject) {
     project = nextProject;
+    ensureProjectNavigation(project);
     const firstPage = getPageAcorns(project.root)[0];
     state.currentViewport = project.settings?.currentViewport || DEFAULT_VIEWPORT;
     state.rulerEnabled = Boolean(project.settings?.rulerEnabled ?? DEFAULT_RULER_ENABLED);
@@ -424,7 +384,11 @@ export function createStudioState(initialProject = null, onChange = null) {
       }
 
       if (clone.type === "group" && !isLeafAcorn(clone)) {
-        layoutContainerChildrenForWidth(clone, oldCloneW, clone.width, isNarrowing);
+        if ((clone.layout?.mode || "freeform") === "freeform") {
+          layoutContainerChildrenForWidth(clone, oldCloneW, clone.width, isNarrowing);
+        } else {
+          reflowContainerChildren(clone, oldCloneW, clone.height);
+        }
       } else {
         syncLeafChildSize(clone);
       }
@@ -465,6 +429,9 @@ export function createStudioState(initialProject = null, onChange = null) {
           delete match[key];
         }
       }
+      if (match.type === "group" && !isLeafAcorn(match) && match.layout?.mode && match.layout.mode !== "freeform") {
+        reflowContainerChildren(match);
+      }
 
       const tgtLeaf = getLeafHtmlChild(match);
       const srcHtml = srcLeaf || (!isLeafAcorn(sourceAcorn) && sourceAcorn.type !== "group" ? sourceAcorn : null);
@@ -484,15 +451,75 @@ export function createStudioState(initialProject = null, onChange = null) {
     return syncedCount > 0;
   }
 
+  function findParentContainerForId(id, list = getLayers(), parent = null) {
+    for (const item of list || []) {
+      if (item.id === id) return parent;
+      if (item.type === "group" && Array.isArray(item.children)) {
+        const found = findParentContainerForId(id, item.children, item);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
   function updateAcornProp(acorn, key, value) {
     if (!acorn) return false;
     setAcornBox(acorn, { [key]: value });
+    if (key === "width" || key === "height" || key === "sizing" || key === "widthPercent") {
+      const parentContainer = findParentContainerForId(acorn.id);
+      if (parentContainer && (parentContainer.layout?.mode || "freeform") !== "freeform") {
+        reflowContainerChildren(parentContainer);
+      }
+    }
     if (NON_LAYOUT_ACORN_KEYS.has(key)) {
       syncNonLayoutToOtherViews(acorn);
     }
     if (acorn.syncId) syncComponentInstances(acorn);
     notify("prop");
     return true;
+  }
+
+  function updateContainerLayout(acorn, layoutPatch) {
+    if (!acorn || acorn.type !== "group" || isLeafAcorn(acorn)) return false;
+    acorn.layout = { ...DEFAULT_CONTAINER_LAYOUT, ...(acorn.layout || {}), ...layoutPatch };
+    reflowContainerChildren(acorn);
+    syncNonLayoutToOtherViews(acorn);
+    if (acorn.syncId) syncComponentInstances(acorn);
+    recordHistory(`Updated ${acorn.name} layout`);
+    return true;
+  }
+
+  function updateChildSizing(acorn, sizingPatch, widthPercent = undefined) {
+    if (!acorn) return false;
+    acorn.sizing = { ...DEFAULT_CHILD_SIZING, ...(acorn.sizing || {}), ...sizingPatch };
+    if (widthPercent !== undefined) acorn.widthPercent = Number(widthPercent) || 50;
+    const parentContainer = findParentContainerForId(acorn.id);
+    if (parentContainer) {
+      reflowContainerChildren(parentContainer);
+    }
+    syncNonLayoutToOtherViews(acorn);
+    if (acorn.syncId) syncComponentInstances(acorn);
+    notify("sizing");
+    return true;
+  }
+
+  function addNavPreset(preset = "top-bar") {
+    const sc = getCurrentScopeAcorn();
+    if (!sc) return null;
+    const nav = ensureProjectNavigation(project);
+    const activeMenu = nav.menus.find(m => m.id === nav.activeMenuId) || nav.menus[0];
+    const vw = getActiveCanvasDimensions().width;
+    let opts = { x: 0, y: 0, width: vw, height: 56, isClick: false, overrides: { menuId: activeMenu.id, name: "Top Navbar" } };
+    if (preset === "sidebar") {
+      activeMenu.orientation = "vertical";
+      opts = { x: 0, y: 0, width: 224, height: 480, isClick: false, overrides: { menuId: activeMenu.id, name: "Sidebar Nav" } };
+    } else if (preset === "footer") {
+      activeMenu.orientation = "horizontal";
+      opts = { x: 0, y: Math.max(0, getActiveCanvasDimensions().height - 64), width: vw, height: 64, isClick: false, overrides: { menuId: activeMenu.id, name: "Footer Nav" } };
+    } else {
+      activeMenu.orientation = "horizontal";
+    }
+    return addHtmlElementAcorn("nav", opts);
   }
 
   function updateHtmlProp(acorn, key, value) {
@@ -1072,6 +1099,9 @@ export function createStudioState(initialProject = null, onChange = null) {
     syncAllPagesFromView,
     syncNonLayoutToOtherViews,
     updateAcornProp,
+    updateContainerLayout,
+    updateChildSizing,
+    addNavPreset,
     updateHtmlProp,
     renameAcorn,
     syncComponentInstances,

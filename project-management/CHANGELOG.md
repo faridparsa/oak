@@ -6,6 +6,13 @@ Meaningful changes only. Keep entries chronological; do not rewrite old history.
 
 ## 2026-12-03
 
+### Added (FEATURE-005)
+- Added Container Acorn `layout` (`freeform`, `flex-row`, `flex-col`, `grid`, `padding`, `gap`, `alignItems`, `justifyContent`, `gridCols`) and child `sizing` (`widthMode`: `fixed` | `fill` | `percent` | `cqi`, `heightMode`: `fixed` | `fill` | `dvh`) with live recursive `reflowContainerChildren()` in `setAcornBox()`, `makeResizable()`, `makeScopeResizable()`, and `updateAcornProp()`.
+- Converted Right Panel into `Properties | Navigation` tabs with collapsible sections (`Layout & Units`, `Typography & Color`, `Box & Effects`, `HTML Attributes & Sync`) and cross-`VIEW` propagation for all non-layout CSS/HTML properties (`src/ui/inspector.js`, `src/core/state.js`).
+- Upgraded `staticExporter.js`, `previewBuilder.js`, and `Responsive Map` to emit modern CSS (`display: flex`, `display: grid`, `container-type: inline-size`, `rem`, `clamp()`, `cqi`, `dvh`, `min()`, and CSS Anchor Positioning `anchor-name` / `position-anchor` with `@supports` fallback), reserving `position: absolute` for `freeform` artboards.
+- Added Dedicated Navigation System (`project.navigation` single source of truth in `src/core/schema.js`, `Navigation` flyout presets in `#tool-dock`, full `Navigation` editor in `src/ui/navigationPanel.js`, and canvas/preview/static `<nav>` rendering with `⋯` Three-Dots / `☰` Hamburger / Bottom Tab Bar modes and 1-level dropdowns).
+- Added `tests/feature-005-layout-nav.test.js` (`23/23` total tests passing).
+
 ### Added
 - Completed Phase 0 Git initialization (`main`), project overview (`README.md`), roadmap, task queue, and status tracking for **oak**.
 - **FEATURE-001:** Recursive Oak Tree schema (`oak` -> `PAGE` -> 4 `VIEW`s -> content Acorns), `parentId`/`children[]` enforcement, 1:1 Leaf ACORN helpers (`100% × 100%`), `.oak` v1 JSON import/export, and `IndexedDB` debounced auto-save (`src/core/`, `src/storage/`).

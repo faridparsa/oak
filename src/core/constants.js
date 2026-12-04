@@ -24,8 +24,24 @@ export const ELEMENT_TYPES = new Set([
   "shape", "circle", "line",
   "image", "video", "audio", "iframe",
   "textbox", "email", "password", "number", "textarea", "checkbox", "radio", "select", "date", "range",
-  "button", "table"
+  "button", "table", "nav"
 ]);
+
+export const DEFAULT_CONTAINER_LAYOUT = {
+  mode: "freeform",
+  padding: 12,
+  gap: 12,
+  alignItems: "stretch",
+  justifyContent: "flex-start",
+  gridCols: 2
+};
+
+export const DEFAULT_CHILD_SIZING = {
+  widthMode: "fixed",
+  heightMode: "fixed"
+};
+
+export const UNIT_MODES = ["px", "%", "cqi", "clamp", "dvh"];
 
 export const EDITABLE_TEXT_TYPES = new Set([
   "heading", "text", "navlink", "button", "textbox", "email", "password",
@@ -70,7 +86,8 @@ export function getDefaultElementTemplate(type, fgColor = "#2563eb") {
     date:     { name: "Date Picker",width: 192, height: 36,  placeholder: "YYYY-MM-DD" },
     range:    { name: "Slider",     width: 208, height: 28,  fill: fgColor },
     button:   { name: "Button",     width: 144, height: 40,  text: "Get Started", fill: fgColor, color: "#ffffff", radius: 8 },
-    table:    { name: "Table",      width: 320, height: 112, columns: ["Col 1", "Col 2", "Col 3"], rows: [["Cell", "Cell", "Cell"]] }
+    table:    { name: "Table",      width: 320, height: 112, columns: ["Col 1", "Col 2", "Col 3"], rows: [["Cell", "Cell", "Cell"]] },
+    nav:      { name: "Navigation", width: 896, height: 56,  menuId: "nav_main", fill: "#ffffff", color: "#18181b", radius: 8 }
   };
   return templates[type] ? structuredClone(templates[type]) : null;
 }

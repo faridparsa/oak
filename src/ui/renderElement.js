@@ -11,12 +11,101 @@ export function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
-export function applyHtmlNodeVisual(targetEl, node) {
+const SHADOW_MAP = {
+  none: "none",
+  sm: "0 2px 8px rgba(0,0,0,0.1)",
+  md: "0 8px 20px rgba(0,0,0,0.16)",
+  lg: "0 16px 36px rgba(0,0,0,0.22)"
+};
+
+function applySharedBoxAndTypography(targetEl, node) {
+  if (node.fontFamily) targetEl.style.fontFamily = node.fontFamily;
+  if (node.textAlign) targetEl.style.textAlign = node.textAlign;
+  if (node.lineHeight) targetEl.style.lineHeight = String(node.lineHeight);
+  if (node.letterSpacing) targetEl.style.letterSpacing = `${node.letterSpacing}px`;
+  if (node.borderWidth && Number(node.borderWidth) > 0) {
+    targetEl.style.border = `${node.borderWidth}px solid ${node.borderColor || node.stroke || "#94a3b8"}`;
+  }
+  if (node.boxShadow && SHADOW_MAP[node.boxShadow]) {
+    targetEl.style.boxShadow = SHADOW_MAP[node.boxShadow];
+  }
+  if (node.overflow) {
+    targetEl.style.overflow = node.overflow;
+  }
+}
+
+function renderNavVisual(targetEl, node, ctx = {}) {
+  const nav = ctx.navigation;
+  const menus = nav?.menus || [];
+  const menu = menus.find(m => m.id === (node.menuId || nav?.activeMenuId)) || menus[0] || {
+    brandLabel: "oak Site",
+    orientation: "horizontal",
+    mobileMode: "dots",
+    cta: { label: "Get Started" },
+    items: [{ label: "Home", children: [] }]
+  };
+  const isVertical = menu.orientation === "vertical";
+  const isMobile = ctx.viewport === "mobile" || (node.width && node.width <= 460);
+  const bg = node.fill || "#ffffff";
+  const fg = node.color || "#18181b";
+
+  targetEl.style.background = bg;
+  targetEl.style.color = fg;
+  targetEl.style.borderRadius = (node.radius ?? 8) + "px";
+  targetEl.style.border = node.borderWidth
+    ? `${node.borderWidth}px solid ${node.borderColor || "#e2e8f0"}`
+    : "1px solid #e2e8f0";
+  targetEl.style.display = "flex";
+  targetEl.style.flexDirection = isVertical ? "column" : "row";
+  targetEl.style.alignItems = isVertical ? "stretch" : "center";
+  targetEl.style.justifyContent = isVertical ? "flex-start" : "space-between";
+  targetEl.style.padding = isVertical ? "14px 12px" : "0 14px";
+  targetEl.style.gap = isVertical ? "10px" : "12px";
+  targetEl.style.overflow = "hidden";
+
+  const items = menu.items || [];
+  const visibleItems = isMobile && !isVertical
+    ? items.slice(0, menu.mobileMode === "bottom-tabs" ? 4 : 2)
+    : items;
+  const overflowBadge = isMobile && !isVertical
+    ? (menu.mobileMode === "hamburger"
+      ? `<span style="padding:3px 7px;border:1px solid #cbd5e1;border-radius:5px;font-size:12px;">&#9776;</span>`
+      : menu.mobileMode === "bottom-tabs"
+        ? `<span style="font-size:10px;color:#2563eb;font-weight:600;">Tabs</span>`
+        : `<span style="padding:2px 7px;border:1px solid #cbd5e1;border-radius:999px;font-size:12px;font-weight:700;">&middot;&middot;&middot;</span>`)
+    : "";
+
+  const linksHtml = visibleItems.map(it => {
+    const hasSub = Array.isArray(it.children) && it.children.length > 0;
+    return `<span style="font-size:${node.fontSize || 13}px;font-weight:${node.fontWeight || "500"};color:${fg};white-space:nowrap;display:inline-flex;align-items:center;gap:3px;">${escapeHtml(it.label)}${hasSub ? " &#9662;" : ""}</span>`;
+  }).join("");
+
+  const ctaHtml = menu.cta?.label
+    ? `<span style="background:#2563eb;color:#fff;padding:5px 10px;border-radius:6px;font-size:11.5px;font-weight:600;white-space:nowrap;text-align:center;">${escapeHtml(menu.cta.label)}</span>`
+    : "";
+
+  targetEl.innerHTML = `
+    <span style="font-weight:700;font-size:${Math.max(13, (node.fontSize || 13) + 1)}px;color:${fg};white-space:nowrap;">${escapeHtml(menu.brandLabel || "oak Site")}</span>
+    <div style="display:flex;flex-direction:${isVertical ? "column" : "row"};align-items:${isVertical ? "flex-start" : "center"};gap:${isVertical ? "8px" : "14px"};flex:1;justify-content:${isVertical ? "flex-start" : "center"};overflow:hidden;">
+      ${linksHtml}
+      ${overflowBadge}
+    </div>
+    ${ctaHtml}
+  `;
+}
+
+export function applyHtmlNodeVisual(targetEl, node, ctx = {}) {
   if (!targetEl || !node) return;
+
+  if (node.type === "nav") {
+    renderNavVisual(targetEl, node, ctx);
+    applySharedBoxAndTypography(targetEl, node);
+    return;
+  }
 
   if (node.type === "shape" || node.type === "circle") {
     targetEl.style.background = node.fill || "#e2e8f0";
-    targetEl.style.border = `1px solid ${node.stroke || "#94a3b8"}`;
+    targetEl.style.border = `1px solid ${node.borderColor || node.stroke || "#94a3b8"}`;
     targetEl.style.borderRadius = node.type === "circle" ? "50%" : ((node.radius || 0) + "px");
   } else if (node.type === "line") {
     targetEl.style.height = "2px";
@@ -26,7 +115,7 @@ export function applyHtmlNodeVisual(targetEl, node) {
     targetEl.style.fontSize = (node.fontSize || 28) + "px";
     targetEl.style.fontWeight = node.fontWeight || "700";
     targetEl.style.color = node.color || "#18181b";
-    targetEl.style.lineHeight = "1.2";
+    targetEl.style.lineHeight = String(node.lineHeight || 1.2);
   } else if (node.type === "text" || node.type === "navlink") {
     targetEl.textContent = node.text || "";
     targetEl.style.fontSize = (node.fontSize || 16) + "px";
@@ -50,17 +139,18 @@ export function applyHtmlNodeVisual(targetEl, node) {
     targetEl.style.background = "#f8fafc";
     targetEl.textContent = node.text || "A meaningful quote...";
   } else if (node.type === "code") {
-    targetEl.style.fontFamily = "ui-monospace, SFMono-Regular, Menlo, monospace";
+    targetEl.style.fontFamily = node.fontFamily || "ui-monospace, SFMono-Regular, Menlo, monospace";
     targetEl.style.fontSize = (node.fontSize || 12) + "px";
-    targetEl.style.background = "#18181b";
-    targetEl.style.color = "#e4e4e7";
+    targetEl.style.background = node.fill || "#18181b";
+    targetEl.style.color = node.color || "#e4e4e7";
     targetEl.style.padding = "8px 10px";
     targetEl.style.borderRadius = (node.radius ?? 6) + "px";
     targetEl.style.whiteSpace = "pre-wrap";
     targetEl.textContent = node.text || "console.log('hello oak');";
   } else if (node.type === "image") {
     targetEl.style.backgroundImage = `url('${node.src || ""}')`;
-    targetEl.style.backgroundSize = "cover";
+    targetEl.style.backgroundSize = node.objectFit === "contain" ? "contain" : (node.objectFit === "fill" ? "100% 100%" : "cover");
+    targetEl.style.backgroundRepeat = "no-repeat";
     targetEl.style.backgroundPosition = "50% 50%";
     targetEl.style.borderRadius = (node.radius || 0) + "px";
     targetEl.style.filter = `brightness(${node.brightness ?? 100}%) contrast(${node.contrast ?? 100}%) saturate(${node.saturate ?? 100}%)`;
@@ -97,12 +187,13 @@ export function applyHtmlNodeVisual(targetEl, node) {
     targetEl.style.fontSize = "11.5px";
     targetEl.textContent = node.src ? `Embed: ${node.src}` : "Embed <iframe>";
   } else if (["textbox", "email", "password", "number", "textarea", "date"].includes(node.type)) {
-    targetEl.style.background = "#fff";
+    targetEl.style.background = node.fill || "#fff";
     targetEl.style.border = "1px solid #cbd5e1";
     targetEl.style.borderRadius = (node.radius ?? 7) + "px";
     targetEl.style.padding = "7px 10px";
-    targetEl.style.fontSize = "12px";
-    targetEl.style.color = "#64748b";
+    targetEl.style.fontSize = (node.fontSize || 12) + "px";
+    targetEl.style.color = node.color || "#64748b";
+    targetEl.style.opacity = node.disabled ? "0.55" : "";
     const defPh = node.type === "email"
       ? "you@example.com"
       : node.type === "password"
@@ -131,8 +222,8 @@ export function applyHtmlNodeVisual(targetEl, node) {
     targetEl.style.display = "flex";
     targetEl.style.alignItems = "center";
     targetEl.style.justifyContent = "space-between";
-    targetEl.style.fontSize = "12px";
-    targetEl.style.color = "#334155";
+    targetEl.style.fontSize = (node.fontSize || 12) + "px";
+    targetEl.style.color = node.color || "#334155";
     targetEl.innerHTML = `<span>${escapeHtml(node.text || "Select option...")}</span><span>&#9662;</span>`;
   } else if (node.type === "range") {
     targetEl.style.display = "flex";
@@ -147,7 +238,7 @@ export function applyHtmlNodeVisual(targetEl, node) {
     targetEl.style.alignItems = "center";
     targetEl.style.justifyContent = "center";
     targetEl.style.fontSize = (node.fontSize || 13) + "px";
-    targetEl.style.fontWeight = "600";
+    targetEl.style.fontWeight = node.fontWeight || "600";
     targetEl.textContent = node.text || "Button";
   } else if (node.type === "table") {
     targetEl.style.background = "#ffffff";
@@ -158,4 +249,6 @@ export function applyHtmlNodeVisual(targetEl, node) {
     const rows = node.rows || [["Cell", "Cell", "Cell"]];
     targetEl.innerHTML = `<table style="width:100%;height:100%;border-collapse:collapse;font-size:11px;color:#334155;"><tr>${cols.map(h => `<th style="border:1px solid #e2e8f0;background:#f8fafc;padding:4px 8px;text-align:left;">${escapeHtml(h)}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(cell => `<td style="border:1px solid #e2e8f0;padding:4px 8px;">${escapeHtml(cell)}</td>`).join("")}</tr>`).join("")}</table>`;
   }
+
+  applySharedBoxAndTypography(targetEl, node);
 }

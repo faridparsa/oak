@@ -1,5 +1,7 @@
 import {
   BASE_WIDTH,
+  DEFAULT_CHILD_SIZING,
+  DEFAULT_CONTAINER_LAYOUT,
   DEFAULT_RULER_ENABLED,
   DEFAULT_VIEW_HEIGHT,
   DEFAULT_VIEWPORT,
@@ -69,6 +71,68 @@ export function linkAcornTree(node, parentId = null) {
   return node;
 }
 
+export function createDefaultNavigation(homePageId = "page_home") {
+  return {
+    activeMenuId: "nav_main",
+    menus: [
+      {
+        id: "nav_main",
+        name: "Main Menu",
+        orientation: "horizontal",
+        sticky: false,
+        mobileMode: "dots",
+        brandLabel: "oak Site",
+        cta: { label: "Get Started", linkTo: "", href: "" },
+        items: [
+          { id: "nav_item_home", label: "Home", linkTo: homePageId, href: "", children: [] }
+        ]
+      }
+    ]
+  };
+}
+
+export function ensureProjectNavigation(project) {
+  if (!project || typeof project !== "object") return createDefaultNavigation();
+  const homeId = getPageAcorns(project.root)?.[0]?.id || "page_home";
+  if (!project.navigation || !Array.isArray(project.navigation.menus) || project.navigation.menus.length === 0) {
+    project.navigation = createDefaultNavigation(homeId);
+    return project.navigation;
+  }
+  project.navigation.menus = project.navigation.menus.map((m, idx) => ({
+    id: m.id || `nav_${idx + 1}`,
+    name: m.name || `Menu ${idx + 1}`,
+    orientation: m.orientation === "vertical" ? "vertical" : "horizontal",
+    sticky: Boolean(m.sticky),
+    mobileMode: ["dots", "hamburger", "bottom-tabs"].includes(m.mobileMode) ? m.mobileMode : "dots",
+    brandLabel: m.brandLabel ?? "oak Site",
+    cta: {
+      label: m.cta?.label ?? "",
+      linkTo: m.cta?.linkTo ?? "",
+      href: m.cta?.href ?? ""
+    },
+    items: Array.isArray(m.items)
+      ? m.items.map((it, i) => ({
+          id: it.id || `nav_item_${i + 1}`,
+          label: it.label || "Link",
+          linkTo: it.linkTo || "",
+          href: it.href || "",
+          children: Array.isArray(it.children)
+            ? it.children.map((sub, j) => ({
+                id: sub.id || `nav_sub_${i + 1}_${j + 1}`,
+                label: sub.label || "Sub-link",
+                linkTo: sub.linkTo || "",
+                href: sub.href || ""
+              }))
+            : []
+        }))
+      : []
+  }));
+  if (!project.navigation.menus.some(m => m.id === project.navigation.activeMenuId)) {
+    project.navigation.activeMenuId = project.navigation.menus[0].id;
+  }
+  return project.navigation;
+}
+
 /**
  * Create a fresh default oak project:
  * Root Oak (`parentId: null`) -> one blank `Home` PAGE open in NORMAL VIEW, Ruler OFF.
@@ -93,7 +157,8 @@ export function createDefaultOakProject(name = "Untitled.oak") {
       snapEnabled: true
     },
     root,
-    components: []
+    components: [],
+    navigation: createDefaultNavigation(homePage.id)
   };
 }
 
@@ -179,9 +244,26 @@ export function syncLeafChildSize(acorn) {
   return true;
 }
 
+/** Ensure `layout` and `sizing` metadata exist across Acorn subtrees. */
+export function normalizeAcornMetadata(node) {
+  if (!node || typeof node !== "object") return;
+  if (node.type === "group" && !isLeafAcorn(node)) {
+    node.layout = { ...DEFAULT_CONTAINER_LAYOUT, ...(node.layout || {}) };
+  }
+  if (node.type === "group" || (node.parentId && node.parentId !== "oak")) {
+    if (node.type !== "page" && node.type !== "view" && node.type !== "root") {
+      node.sizing = { ...DEFAULT_CHILD_SIZING, ...(node.sizing || {}) };
+    }
+  }
+  if (Array.isArray(node.children)) {
+    for (const ch of node.children) normalizeAcornMetadata(ch);
+  }
+}
+
 /** Recursively enforce 1:1 Leaf ACORN sizes across an entire subtree. */
 export function enforceLeafSizesInTree(node) {
   if (!node) return;
+  normalizeAcornMetadata(node);
   if (isLeafAcorn(node)) {
     syncLeafChildSize(node);
   }
@@ -190,11 +272,323 @@ export function enforceLeafSizesInTree(node) {
   }
 }
 
-/** Update an Acorn's geometry and keep its 1:1 Leaf HTML child synchronized. */
+/**
+ * Recursively resize and reflow children inside a Container Acorn (`type === "group"` and not a 1:1 Leaf)
+ * when the container's width changes from `oldW` to `newW` during freeform VIEW sync.
+ */
+export function layoutContainerChildrenForWidth(container, oldW, newW, isNarrowing = newW < oldW) {
+  if (!container) return;
+  if (isLeafAcorn(container)) {
+    syncLeafChildSize(container);
+    return;
+  }
+  if (container.type !== "group" || !Array.isArray(container.children) || container.children.length === 0) {
+    return;
+  }
+
+  const baseOldW = Math.max(1, oldW || container.width || 160);
+  const targetNewW = Math.max(1, newW || container.width || 160);
+
+  if (isNarrowing) {
+    const pad = Math.min(12, Math.floor(targetNewW / 4));
+    const maxChildW = Math.max(1, targetNewW - pad * 2);
+    const sorted = [...container.children].sort((a, b) => (a.y || 0) - (b.y || 0) || (a.x || 0) - (b.x || 0));
+    let cursorY = pad;
+    let prevSrcBottom = 0;
+
+    for (const ch of sorted) {
+      const childOldW = ch.width || 120;
+      const childNewW = Math.min(maxChildW, Math.max(16, childOldW));
+      const origY = ch.y || 0;
+      const origH = ch.height || 32;
+
+      ch.x = pad;
+      ch.y = origY >= prevSrcBottom ? Math.max(cursorY, origY) : cursorY;
+      ch.width = childNewW;
+
+      if (ch.type === "group" && !isLeafAcorn(ch)) {
+        if ((ch.layout?.mode || "freeform") === "freeform") {
+          layoutContainerChildrenForWidth(ch, childOldW, childNewW, true);
+        } else {
+          reflowContainerChildren(ch, childOldW, origH);
+        }
+      } else {
+        syncLeafChildSize(ch);
+      }
+
+      const finalH = ch.height || origH;
+      cursorY = ch.y + finalH + 12;
+      prevSrcBottom = Math.max(prevSrcBottom, origY + origH);
+    }
+
+    container.height = Math.max(container.height || 0, cursorY);
+    return;
+  }
+
+  const sx = targetNewW / baseOldW;
+  for (const ch of container.children) {
+    const childOldW = ch.width || 120;
+    const childOldH = ch.height || 32;
+    const scaledX = Math.min(Math.max(0, targetNewW - 1), Math.max(0, Math.round((ch.x || 0) * sx)));
+    const scaledW = Math.min(Math.max(1, targetNewW - scaledX), Math.max(16, Math.round(childOldW * sx)));
+    ch.x = scaledX;
+    ch.width = scaledW;
+
+    if (ch.type === "group" && !isLeafAcorn(ch)) {
+      if ((ch.layout?.mode || "freeform") === "freeform") {
+        layoutContainerChildrenForWidth(ch, childOldW, scaledW, false);
+      } else {
+        reflowContainerChildren(ch, childOldW, childOldH);
+      }
+    } else {
+      syncLeafChildSize(ch);
+    }
+  }
+}
+
+/**
+ * Reflow and resize nested children inside a Container Acorn according to its `layout`
+ * (`freeform`, `flex-row`, `flex-col`, `grid`) and child `sizing` rules.
+ */
+export function reflowContainerChildren(container, prevW = null, prevH = null) {
+  if (!container) return;
+  if (isLeafAcorn(container)) {
+    syncLeafChildSize(container);
+    return;
+  }
+  if (container.type !== "group" || !Array.isArray(container.children) || container.children.length === 0) {
+    return;
+  }
+
+  const layout = { ...DEFAULT_CONTAINER_LAYOUT, ...(container.layout || {}) };
+  container.layout = layout;
+  const cw = Math.max(40, container.width || 320);
+  const ch = Math.max(32, container.height || 180);
+  const pad = Math.max(0, Number(layout.padding ?? 12));
+  const gap = Math.max(0, Number(layout.gap ?? 12));
+  const innerW = Math.max(16, cw - pad * 2);
+  const innerH = Math.max(16, ch - pad * 2);
+  const alignItems = layout.alignItems || "stretch";
+  const justifyContent = layout.justifyContent || "flex-start";
+  const children = container.children;
+
+  const recurseChild = (child, oldChildW, oldChildH) => {
+    if (child.type === "group" && !isLeafAcorn(child)) {
+      reflowContainerChildren(child, oldChildW, oldChildH);
+    } else {
+      syncLeafChildSize(child);
+    }
+  };
+
+  if (layout.mode === "freeform") {
+    if (prevW !== null && prevW !== cw) {
+      layoutContainerChildrenForWidth(container, prevW, cw, cw < prevW);
+    }
+    for (const child of children) {
+      const oldW = child.width || 120;
+      const oldH = child.height || 32;
+      const sizing = child.sizing || DEFAULT_CHILD_SIZING;
+      if (sizing.widthMode === "fill") {
+        child.x = pad;
+        child.width = innerW;
+      } else if ((sizing.widthMode === "percent" || sizing.widthMode === "cqi") && child.widthPercent) {
+        child.width = Math.max(16, Math.round(innerW * (Number(child.widthPercent) / 100)));
+      }
+      if (sizing.heightMode === "fill") {
+        child.y = pad;
+        child.height = innerH;
+      }
+      recurseChild(child, oldW, oldH);
+    }
+    return;
+  }
+
+  if (layout.mode === "flex-row") {
+    // Wrap children into horizontal rows
+    const rows = [];
+    let currentRow = [];
+    let currentRowW = 0;
+
+    for (const child of children) {
+      const sizing = child.sizing || DEFAULT_CHILD_SIZING;
+      let nomW = child.width || 120;
+      if ((sizing.widthMode === "percent" || sizing.widthMode === "cqi") && child.widthPercent) {
+        nomW = Math.max(16, Math.round(innerW * (Number(child.widthPercent) / 100)));
+      } else {
+        nomW = Math.min(innerW, Math.max(16, nomW));
+      }
+      const needed = currentRow.length === 0 ? nomW : nomW + gap;
+      if (currentRow.length > 0 && currentRowW + needed > innerW) {
+        rows.push(currentRow);
+        currentRow = [{ child, nomW }];
+        currentRowW = nomW;
+      } else {
+        currentRow.push({ child, nomW });
+        currentRowW += needed;
+      }
+    }
+    if (currentRow.length > 0) rows.push(currentRow);
+
+    let cursorY = pad;
+    for (const row of rows) {
+      const fillItems = row.filter(r => r.child.sizing?.widthMode === "fill");
+      const fixedSum = row.reduce((s, r) => s + (r.child.sizing?.widthMode === "fill" ? 0 : r.nomW), 0);
+      const totalGap = Math.max(0, row.length - 1) * gap;
+      const availForFill = Math.max(16, innerW - fixedSum - totalGap);
+      const fillW = fillItems.length > 0 ? Math.max(16, Math.floor(availForFill / fillItems.length)) : 0;
+
+      const resolvedWidths = row.map(r => (r.child.sizing?.widthMode === "fill" ? fillW : r.nomW));
+      const usedW = resolvedWidths.reduce((s, w) => s + w, 0) + totalGap;
+      const extraW = Math.max(0, innerW - usedW);
+
+      let cursorX = pad;
+      let itemGap = gap;
+      if (justifyContent === "center") cursorX = pad + Math.round(extraW / 2);
+      else if (justifyContent === "flex-end") cursorX = pad + extraW;
+      else if (justifyContent === "space-between" && row.length > 1) {
+        itemGap = gap + extraW / (row.length - 1);
+      }
+
+      const rowBaseH = Math.max(24, ...row.map(r => r.child.height || 32));
+      const rowTargetH = rows.length === 1 && row.some(r => r.child.sizing?.heightMode === "fill")
+        ? Math.max(rowBaseH, innerH)
+        : rowBaseH;
+
+      row.forEach(({ child }, idx) => {
+        const oldW = child.width || 120;
+        const oldH = child.height || 32;
+        const w = resolvedWidths[idx];
+        let h = oldH;
+        if (alignItems === "stretch" || child.sizing?.heightMode === "fill") {
+          h = rowTargetH;
+        }
+        let y = cursorY;
+        if (alignItems === "center") y = cursorY + Math.round((rowTargetH - h) / 2);
+        else if (alignItems === "flex-end") y = cursorY + Math.max(0, rowTargetH - h);
+
+        child.x = Math.round(cursorX);
+        child.y = Math.round(y);
+        child.width = Math.round(w);
+        child.height = Math.round(h);
+        recurseChild(child, oldW, oldH);
+        cursorX += w + itemGap;
+      });
+
+      cursorY += rowTargetH + gap;
+    }
+    return;
+  }
+
+  if (layout.mode === "flex-col") {
+    const totalGap = Math.max(0, children.length - 1) * gap;
+    const fillHeightItems = children.filter(c => c.sizing?.heightMode === "fill");
+    const fixedHeightSum = children.reduce((s, c) => s + (c.sizing?.heightMode === "fill" ? 0 : (c.height || 32)), 0);
+    const fillH = fillHeightItems.length > 0
+      ? Math.max(24, Math.floor((innerH - fixedHeightSum - totalGap) / fillHeightItems.length))
+      : 0;
+    const totalUsedH = fixedHeightSum + fillHeightItems.length * fillH + totalGap;
+    const extraH = Math.max(0, innerH - totalUsedH);
+
+    let cursorY = pad;
+    let itemGap = gap;
+    if (fillHeightItems.length === 0) {
+      if (justifyContent === "center") cursorY = pad + Math.round(extraH / 2);
+      else if (justifyContent === "flex-end") cursorY = pad + extraH;
+      else if (justifyContent === "space-between" && children.length > 1) {
+        itemGap = gap + extraH / (children.length - 1);
+      }
+    }
+
+    for (const child of children) {
+      const oldW = child.width || 120;
+      const oldH = child.height || 32;
+      const sizing = child.sizing || DEFAULT_CHILD_SIZING;
+
+      let w = oldW;
+      if (alignItems === "stretch" || sizing.widthMode === "fill") {
+        w = innerW;
+      } else if ((sizing.widthMode === "percent" || sizing.widthMode === "cqi") && child.widthPercent) {
+        w = Math.max(16, Math.round(innerW * (Number(child.widthPercent) / 100)));
+      } else {
+        w = Math.min(innerW, Math.max(16, w));
+      }
+
+      let x = pad;
+      if (alignItems === "center") x = pad + Math.round((innerW - w) / 2);
+      else if (alignItems === "flex-end") x = pad + Math.max(0, innerW - w);
+
+      const h = sizing.heightMode === "fill" ? fillH : oldH;
+
+      child.x = Math.round(x);
+      child.y = Math.round(cursorY);
+      child.width = Math.round(w);
+      child.height = Math.round(h);
+      recurseChild(child, oldW, oldH);
+      cursorY += h + itemGap;
+    }
+    return;
+  }
+
+  if (layout.mode === "grid") {
+    const cols = Math.max(1, Number(layout.gridCols || 2));
+    const cellW = Math.max(16, Math.floor((innerW - gap * (cols - 1)) / cols));
+    const rowCount = Math.ceil(children.length / cols);
+    const anyRowFill = children.some(c => c.sizing?.heightMode === "fill");
+    const fillRowH = anyRowFill && rowCount > 0
+      ? Math.max(24, Math.floor((innerH - gap * Math.max(0, rowCount - 1)) / rowCount))
+      : 0;
+
+    let cursorY = pad;
+    for (let r = 0; r < rowCount; r++) {
+      const rowSlice = children.slice(r * cols, (r + 1) * cols);
+      const naturalRowH = Math.max(24, ...rowSlice.map(c => c.height || 32));
+      const rowH = anyRowFill ? fillRowH : naturalRowH;
+
+      rowSlice.forEach((child, colIdx) => {
+        const oldW = child.width || 120;
+        const oldH = child.height || 32;
+        const sizing = child.sizing || DEFAULT_CHILD_SIZING;
+
+        let w = cellW;
+        if (alignItems !== "stretch" && sizing.widthMode === "fixed") {
+          w = Math.min(cellW, Math.max(16, oldW));
+        }
+        let h = oldH;
+        if (alignItems === "stretch" || sizing.heightMode === "fill") {
+          h = rowH;
+        }
+
+        let x = pad + colIdx * (cellW + gap);
+        if (alignItems === "center") x += Math.round((cellW - w) / 2);
+        else if (alignItems === "flex-end") x += Math.max(0, cellW - w);
+
+        let y = cursorY;
+        if (alignItems === "center") y += Math.round((rowH - h) / 2);
+        else if (alignItems === "flex-end") y += Math.max(0, rowH - h);
+
+        child.x = Math.round(x);
+        child.y = Math.round(y);
+        child.width = Math.round(w);
+        child.height = Math.round(h);
+        recurseChild(child, oldW, oldH);
+      });
+
+      cursorY += rowH + gap;
+    }
+  }
+}
+
+/** Update an Acorn's geometry and keep nested children (Container) or 1:1 Leaf HTML child synchronized. */
 export function setAcornBox(acorn, box) {
   if (!acorn || !box) return;
+  const prevW = acorn.width;
+  const prevH = acorn.height;
   Object.assign(acorn, box);
-  syncLeafChildSize(acorn);
+  if (isLeafAcorn(acorn)) {
+    syncLeafChildSize(acorn);
+  } else if (acorn.type === "group" && (box.width !== undefined || box.height !== undefined || box.layout !== undefined)) {
+    reflowContainerChildren(acorn, prevW, prevH);
+  }
 }
 
 /** Create an HTML element node (always carries `children: []` per tree rule). */
@@ -258,6 +652,8 @@ export function wrapInLeafAcorn(htmlNode, parentAcorn, opts = {}) {
     opacity: opts.opacity ?? 1,
     visible: opts.visible !== false,
     locked: Boolean(opts.locked),
+    unitMode: opts.unitMode || "px",
+    sizing: { ...DEFAULT_CHILD_SIZING, ...(opts.sizing || {}) },
     children: [child]
   }, parentAcorn ? parentAcorn.id : null);
 
@@ -283,6 +679,9 @@ export function createContainerAcorn(opts = {}, parentId = null) {
     visible: opts.visible !== false,
     locked: Boolean(opts.locked),
     collapsed: Boolean(opts.collapsed),
+    unitMode: opts.unitMode || "px",
+    sizing: { ...DEFAULT_CHILD_SIZING, ...(opts.sizing || {}) },
+    layout: { ...DEFAULT_CONTAINER_LAYOUT, ...(opts.layout || {}) },
     children: opts.children || []
   }, parentId);
 }

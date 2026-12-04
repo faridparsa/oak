@@ -1,6 +1,7 @@
 import { DEFAULT_RULER_ENABLED, DEFAULT_VIEWPORT, OAK_SCHEMA_VERSION, VP_ORDER } from "./constants.js";
 import {
   enforceLeafSizesInTree,
+  ensureProjectNavigation,
   getPageAcorns,
   linkAcornTree,
   makeViewAcorn,
@@ -53,6 +54,7 @@ export function normalizeOakProject(project) {
 
   linkAcornTree(clean.root, null);
   enforceLeafSizesInTree(clean.root);
+  ensureProjectNavigation(clean);
   return clean;
 }
 

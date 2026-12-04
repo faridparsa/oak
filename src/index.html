@@ -124,6 +124,23 @@
       <button class="tool-btn" data-add-el="navlink" title="Link &lt;a&gt;" style="font-size:12px;">&#128279;</button>
       <button class="tool-btn" data-add-el="table" title="Table &lt;table&gt;" style="font-size:12px;">&#9638;</button>
 
+      <!-- Navigation Flyout -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-nav" title="Navigation (Top Navbar, Vertical Sidebar, Footer Nav)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6"/>
+            <line x1="3" y1="12" x2="21" y2="12"/>
+            <line x1="3" y1="18" x2="15" y2="18"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
+        <div class="flyout" id="fly-nav">
+          <button data-add-nav="top-bar">Top Navbar</button>
+          <button data-add-nav="sidebar">Vertical Sidebar Nav</button>
+          <button data-add-nav="footer">Footer Nav</button>
+        </div>
+      </div>
+
       <input type="file" id="photo-upload" accept="image/*" style="display:none" />
 
       <!-- Foreground / Background Swatch -->
@@ -214,12 +231,17 @@
       </div>
     </main>
 
-    <!-- 4. Right Inspector (No Quiet Q&A in v1.0) -->
+    <!-- 4. Right Tabbed Panel: Properties | Navigation (No Quiet Q&A in v1.0) -->
     <aside class="panel right">
+      <div class="panel-tabs">
+        <button class="panel-tab active" id="rtab-properties" data-right-tab="properties">Properties</button>
+        <button class="panel-tab" id="rtab-navigation" data-right-tab="navigation">Navigation</button>
+      </div>
       <div class="panel-section grow" id="inspector">
         <div class="panel-header"><h3>Properties</h3></div>
         <p style="color:var(--text-dim);margin:0;">Select an Acorn (Shift+Click for multi-select) or press Cmd+V to paste an image.</p>
       </div>
+      <div class="panel-section grow" id="pane-navigation" style="display:none;"></div>
     </aside>
   </div>
 

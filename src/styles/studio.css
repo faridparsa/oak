@@ -500,3 +500,65 @@ header {
   padding: 9px 11px;
   font-size: 11.5px;
 }
+
+details.insp-section {
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+}
+details.insp-section summary {
+  list-style: none;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  padding: 4px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+details.insp-section summary::after {
+  content: "▸";
+  font-size: 10px;
+  color: var(--text-dim);
+}
+details.insp-section[open] summary::after {
+  content: "▾";
+}
+
+.prop-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text);
+  cursor: pointer;
+}
+.prop-check input { width: auto; }
+
+.nav-item-card {
+  border: 1px solid var(--border);
+  background: var(--bg-app);
+  border-radius: 8px;
+  padding: 8px;
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nav-sub-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border-light);
+}
+.oak-nav-canvas {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: inherit;
+}

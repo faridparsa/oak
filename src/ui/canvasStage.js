@@ -8,6 +8,7 @@ import {
   getLeafHtmlChild,
   getViewAcorn,
   isLeafAcorn,
+  reflowContainerChildren,
   setAcornBox,
   syncLeafChildSize
 } from "../core/schema.js";
@@ -461,6 +462,15 @@ function makeResizable(studio, handle, el, layer, dir, onRender) {
       el.style.top = ny + "px";
       el.style.width = nw + "px";
       el.style.height = nh + "px";
+      if (layer.type === "group" && !isLeafAcorn(layer)) {
+        const innerWrap = el.querySelector(":scope > div");
+        if (innerWrap) {
+          renderContainerInnerChildren(innerWrap, layer, {
+            navigation: state.navigation,
+            viewport: state.currentViewport
+          });
+        }
+      }
       renderRulers(studio, layer);
     };
 
@@ -517,12 +527,17 @@ function makeScopeResizable(studio, handle, scopeAcorn, dir, onRender) {
       const dx = (ev.clientX - sx) / state.zoom;
       const dy = (ev.clientY - sy) / state.zoom;
       const snap = state.snapEnabled && !ev.altKey;
+      const prevW = scopeAcorn.width;
+      const prevH = scopeAcorn.height;
       if (!isPage && dir.includes("e")) {
         scopeAcorn.width = snapValue(ow + dx, snap, false, 80);
       }
       if (dir.includes("s")) {
         const minH = isPage ? 240 : 40;
         scopeAcorn.height = snapValue(oh + dy, snap, false, minH);
+      }
+      if (!isPage) {
+        reflowContainerChildren(scopeAcorn, prevW, prevH);
       }
       const c = document.getElementById("canvas");
       const f = document.getElementById("browser-frame");
@@ -545,6 +560,28 @@ function makeScopeResizable(studio, handle, scopeAcorn, dir, onRender) {
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
   };
+}
+
+function renderContainerInnerChildren(innerWrap, layer, renderCtx) {
+  innerWrap.innerHTML = "";
+  (layer.children || [])
+    .filter(c => c.visible !== false)
+    .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
+    .forEach(c => {
+      const cEl = document.createElement("div");
+      cEl.style.cssText = `position:absolute;left:${c.x || 0}px;top:${c.y || 0}px;width:${c.width || 160}px;height:${c.height || 32}px;opacity:${c.opacity ?? 1};transform:rotate(${c.rotation || 0}deg);overflow:${c.overflow || "hidden"};pointer-events:none;`;
+      const cLeaf = getLeafHtmlChild(c);
+      if (cLeaf) applyHtmlNodeVisual(cEl, cLeaf, renderCtx);
+      else if (c.type === "group") {
+        cEl.style.border = "1px dashed #3b82f6";
+        cEl.style.borderRadius = (c.radius ?? 8) + "px";
+        cEl.style.background = c.fill || "rgba(59,130,246,0.05)";
+        cEl.innerHTML = `<span class="acorn-group-badge">${escapeHtml(c.name)}</span>`;
+      } else {
+        applyHtmlNodeVisual(cEl, c, renderCtx);
+      }
+      innerWrap.appendChild(cEl);
+    });
 }
 
 export function renderCanvasStage(studio, onRender) {
@@ -626,29 +663,22 @@ export function renderCanvasStage(studio, onRender) {
       if (hasClippedChildren) el.classList.add("has-clipped");
       const innerWrap = document.createElement("div");
       innerWrap.style.cssText = "position:relative;width:100%;height:100%;overflow:hidden;border-radius:inherit;pointer-events:none;";
-      (layer.children || [])
-        .filter(c => c.visible !== false)
-        .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
-        .forEach(c => {
-          const cEl = document.createElement("div");
-          cEl.style.cssText = `position:absolute;left:${c.x || 0}px;top:${c.y || 0}px;width:${c.width || 160}px;height:${c.height || 32}px;opacity:${c.opacity ?? 1};transform:rotate(${c.rotation || 0}deg);overflow:hidden;pointer-events:none;`;
-          const cLeaf = getLeafHtmlChild(c);
-          if (cLeaf) applyHtmlNodeVisual(cEl, cLeaf);
-          else if (c.type === "group") {
-            cEl.style.border = "1px dashed #3b82f6";
-            cEl.style.borderRadius = "8px";
-            cEl.style.background = "rgba(59,130,246,0.05)";
-            cEl.innerHTML = `<span class="acorn-group-badge">${escapeHtml(c.name)}</span>`;
-          } else {
-            applyHtmlNodeVisual(cEl, c);
-          }
-          innerWrap.appendChild(cEl);
-        });
+      renderContainerInnerChildren(innerWrap, layer, {
+        navigation: state.navigation,
+        viewport: state.currentViewport
+      });
       el.appendChild(innerWrap);
+      if (layer.fill) el.style.background = layer.fill;
+      if (layer.radius !== undefined) el.style.borderRadius = layer.radius + "px";
+      if (layer.borderWidth && Number(layer.borderWidth) > 0) {
+        el.style.border = `${layer.borderWidth}px solid ${layer.borderColor || "#3b82f6"}`;
+      }
+      if (layer.overflow) el.style.overflow = layer.overflow;
       const badge = document.createElement("span");
       badge.className = "acorn-group-badge";
       badge.style.cssText = "position:absolute;top:4px;left:6px;z-index:2;pointer-events:none;opacity:0.85;";
-      badge.textContent = `${layer.name}${layer.syncId ? " · Sync" : ""}${hasClippedChildren ? " · ⚠ clipped" : ""}`;
+      const modeTag = layer.layout?.mode && layer.layout.mode !== "freeform" ? ` · ${layer.layout.mode}` : "";
+      badge.textContent = `${layer.name}${modeTag}${layer.syncId ? " · Sync" : ""}${hasClippedChildren ? " · ⚠ clipped" : ""}`;
       el.appendChild(badge);
     }
 
@@ -673,8 +703,9 @@ export function renderCanvasStage(studio, onRender) {
     el.style.opacity = isOutOfBounds ? Math.min(layer.opacity ?? 1, 0.78) : (layer.opacity ?? 1);
     el.style.transform = `rotate(${layer.rotation || 0}deg)`;
 
-    if (leafChild) applyHtmlNodeVisual(el, leafChild);
-    else if (layer.type !== "group") applyHtmlNodeVisual(el, layer);
+    const renderCtx = { navigation: state.navigation, viewport: state.currentViewport };
+    if (leafChild) applyHtmlNodeVisual(el, leafChild, renderCtx);
+    else if (layer.type !== "group") applyHtmlNodeVisual(el, layer, renderCtx);
 
     if (!layer.locked && state.activeTool === "select") {
       makeInteractive(studio, el, layer, onRender);

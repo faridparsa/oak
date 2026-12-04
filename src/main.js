@@ -12,6 +12,7 @@ import { renderCanvasStage, focusSelectedAcorn, goBackSchema } from "./ui/canvas
 import { renderContextBar } from "./ui/contextBar.js";
 import { renderInspector } from "./ui/inspector.js";
 import { renderLeftPanel, renderComponentList } from "./ui/leftPanel.js";
+import { renderNavigationPanel } from "./ui/navigationPanel.js";
 import {
   closeExportModal,
   closeResponsiveMapModal,
@@ -108,6 +109,16 @@ function setLeftTab(tab) {
   if (tab === "components") renderComponentList(studio, renderAll);
 }
 
+function setRightTab(tab) {
+  studio.state.rightTab = tab;
+  document.getElementById("rtab-properties")?.classList.toggle("active", tab === "properties");
+  document.getElementById("rtab-navigation")?.classList.toggle("active", tab === "navigation");
+  const insp = document.getElementById("inspector");
+  const navPane = document.getElementById("pane-navigation");
+  if (insp) insp.style.display = tab === "properties" ? "block" : "none";
+  if (navPane) navPane.style.display = tab === "navigation" ? "block" : "none";
+}
+
 function closeFlyouts() {
   document.querySelectorAll(".flyout").forEach(f => f.classList.remove("open"));
   const m = document.getElementById("sync-menu");
@@ -123,12 +134,16 @@ function renderAll(opts = {}) {
   document.getElementById("btn-snap")?.classList.toggle("active", studio.state.snapEnabled);
   document.getElementById("btn-ruler")?.classList.toggle("active", studio.state.rulerEnabled);
   setLeftTab(studio.state.leftTab);
+  setRightTab(studio.state.rightTab);
   renderContextBar(studio, renderAll);
   if (!opts.skipLeft) renderLeftPanel(studio, renderAll);
   renderCanvasStage(studio, renderAll);
   if (!opts.skipInspector) {
     const activeLayer = studio.state.selectedIds.length === 1 ? studio.findLayerById(studio.state.selectedIds[0]) : null;
     renderInspector(studio, studio.state.focusStack.length === 0 ? null : activeLayer, renderAll);
+  }
+  if (!opts.skipNavigation) {
+    renderNavigationPanel(studio, renderAll);
   }
   applyViewTransform();
 }
@@ -350,6 +365,25 @@ function wireControls() {
     btn.onclick = () => {
       closeFlyouts();
       startAddElementOrAcorn(btn.dataset.addEl);
+    };
+  });
+
+  document.querySelectorAll("[data-add-nav]").forEach(btn => {
+    btn.onclick = () => {
+      closeFlyouts();
+      if (studio.state.focusStack.length === 0) {
+        alert("Open a Page Acorn first to insert a Navigation bar.");
+        return;
+      }
+      studio.addNavPreset(btn.dataset.addNav);
+      studio.state.rightTab = "navigation";
+      renderAll();
+    };
+  });
+
+  document.querySelectorAll("[data-right-tab]").forEach(btn => {
+    btn.onclick = () => {
+      setRightTab(btn.dataset.rightTab);
     };
   });
 

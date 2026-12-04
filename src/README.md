@@ -26,8 +26,13 @@ Contains the zero-build, local-first **oak** web studio implementation using nat
 | `ui/navigationPanel.js` | Right panel `Navigation` tab for single-source-of-truth menu, dropdown, orientation, and mobile collapse management. |
 | `ui/canvasStage.js` | Center stage with device mockups, Expand/Collapse, 8-handle resize, rotation, inline editing, interactive ruler guidelines, Site Map, and Focus/Go Back transitions. |
 | `ui/modals.js` | Responsive Map 4-viewport analyzer modal and Static HTML/CSS `.zip` Export modal. |
-| `compiler/previewBuilder.js` | Live new-tab `PREVIEW` generator (`100%` width responsive reflow, page switching, interactive forms). |
-| `compiler/staticExporter.js` | Deterministic multi-page static HTML + responsive 4-breakpoint CSS compiler. |
+| `compiler/reconciler.js` | Stage 1 cross-`VIEW` Acorn reconciler (`reconcileProject`) unwrapping 1:1 leaves and tracking `presentIn`. |
+| `compiler/irBuilder.js` | Stage 2 typed `OakIR` builder (`buildOakIR`) with token extraction, appearance deduplication, and sparse VIEW diffs. |
+| `compiler/cssEmitter.js` | Stage 3a `@layer` CSS emitter (`emitStylesCss`) using logical properties and Baseline 2024–2026 primitives. |
+| `compiler/htmlEmitter.js` | Stage 3b semantic HTML5 + progressive-enhancement `oak.js` runtime emitter (`emitPagesAndRuntime`). |
+| `compiler/index.js` | Unified 3-stage compiler entrypoint (`compileProject`) shared by preview and static export. |
+| `compiler/previewBuilder.js` | Live new-tab `PREVIEW` generator rendering compiled `compileProject()` output inside a sandboxed `<iframe srcdoc>`. |
+| `compiler/staticExporter.js` | Packages compiled multi-page HTML, layered `styles.css`, `oak.js`, `assets/`, `sitemap.xml`, and `robots.txt`. |
 | `compiler/zipWriter.js` | Zero-dependency PKZIP (CRC-32 Store) binary archive writer. |
 | `styles/studio.css` | Dark studio theme, device bezels, rulers, handles, and modal styling. |
 

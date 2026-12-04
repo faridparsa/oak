@@ -6,6 +6,14 @@ Meaningful changes only. Keep entries chronological; do not rewrite old history.
 
 ## 2026-12-04
 
+### Added & Refactored (FEATURE-012 — Unified 3-Stage Oak Compiler)
+- Added `src/compiler/reconciler.js` (`reconcileProject`): Stage 1 reconciler merging all 4 `VIEW` trees (`mobile`, `normal`, `wide`, `xwide`) per `PAGE` by `viewSyncId` (with structural path fallback), unwrapping 1:1 Leaf ACORNs into flat `leaf` nodes, and tracking `presentIn` and `emptyViews`.
+- Added `src/compiler/irBuilder.js` (`buildOakIR`): Stage 2 optimizer producing typed `OakIR` (`irVersion: 1`), extracting `:root` tokens + repeated palette/radii/shadows/fonts (`--oak-*`), deduplicating shared appearance styles into `oak-<role>-<n>` semantic classes (`styles.classes` / `classRefs`), and keeping logical spatial geometry (`inline-size`, `block-size`, `inset-inline-start`, `inset-block-start`) + sparse breakpoint diffs in `instanceOverrides`.
+- Added `src/compiler/cssEmitter.js` (`emitStylesCss`): Stage 3a layered stylesheet emitter using `@layer reset, tokens, base, components, responsive, overrides;` with deterministic `position: absolute` freeform fidelity, Flex/Grid/`subgrid`/Masonry layouts, `:root[data-theme="dark"]` / `:root.oak-dark`, `interpolate-size: allow-keywords`, Anchor Positioning (`position-try-fallbacks`), CSS Scroll Snap (`::scroll-button()`, `::scroll-marker`), and Scroll-Driven Animations (`animation-timeline: view()`).
+- Added `src/compiler/htmlEmitter.js` (`emitPagesAndRuntime`): Stage 3b semantic HTML5 & Baseline 2024–2026 emitter (`<details name="...">`, `<dialog>`, `popover="auto"`, `popovertarget`) plus minimal progressive-enhancement `oak.js`.
+- Added `src/compiler/index.js` (`compileProject`) and refactored `src/compiler/staticExporter.js` and `src/compiler/previewBuilder.js` (`<iframe srcdoc>`) behind `compileProject(project)`.
+- Added `tests/feature-012-oak-compiler-ir.test.js` (`59/59` total tests passing across all `src/**/*.js` and multi-page sample `.oak` project).
+
 ### Added & Fixed (FEATURE-011)
 - Fixed `syncComponentInstances()` via `mergeSyncedNode()` (`src/core/state.js`) to share content, role, and non-layout styling while preserving each synced Acorn instance's own `id`, `parentId`, `viewSyncId`, `x`, `y`, `width`, `height`, `zIndex`, `rotation`, `sizing`, `widthPercent`, and `unitMode`, recursively matching existing children by `widgetPart`, `viewSyncId`, or index.
 - Unified studio iconography under `src/ui/icons.js` (`ICONS`, 1.8px monochrome stroke SVGs), replacing mismatched emojis and mixed Unicode symbols across `src/index.html` `#tool-dock`, `src/ui/leftPanel.js`, `src/ui/inspector.js`, `src/ui/contextBar.js`, and `src/ui/contextMenu.js`. Added `icons.js` module to `src/ui/`.

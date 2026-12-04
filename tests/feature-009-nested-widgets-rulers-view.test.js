@@ -38,7 +38,7 @@ test("Repetitive composite widgets use nested sub-group Containers and product c
   const files = compileProjectToStaticFiles(studio.state.project);
   const indexHtml = files.find(f => f.path === "index.html").content;
   assert.match(indexHtml, /class="[^"]*oak-carousel/);
-  assert.match(indexHtml, /<details class="oak-acc-item">/);
+  assert.match(indexHtml, /<details class="oak-acc-item" name="oak-acc-/);
   assert.match(indexHtml, /class="[^"]*oak-beforeafter/);
   assert.match(indexHtml, /<select class="oak-product-variant"><option>Small<\/option><option>Large<\/option><option>XL<\/option><\/select>/);
 });
@@ -129,11 +129,12 @@ test("5 new widgets (tabs, pricing, testimonials, countdown, alert) create Conta
   assert.match(stylesCss, /\.oak-pricing-card/);
   assert.match(stylesCss, /\.oak-countdown/);
 
-  // Programmatically syntax-check static exporter inline script
-  const expScriptMatch = indexHtml.match(/<script>([\s\S]*?)<\/script>/);
-  assert.ok(expScriptMatch);
+  // Programmatically syntax-check static exporter runtime script (oak.js)
+  const oakJs = files.find(f => f.path === "oak.js")?.content || "";
+  assert.ok(oakJs.length > 0);
+  assert.match(indexHtml, /<script defer src="oak\.js"><\/script>/);
   const tmpExp = path.join(os.tmpdir(), `oak-f009-exp-${Date.now()}.js`);
-  fs.writeFileSync(tmpExp, expScriptMatch[1], "utf8");
+  fs.writeFileSync(tmpExp, oakJs, "utf8");
   execFileSync(process.execPath, ["--check", tmpExp]);
   fs.unlinkSync(tmpExp);
 });

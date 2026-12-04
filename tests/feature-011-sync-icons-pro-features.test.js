@@ -177,14 +177,22 @@ test("3-6. Visual states, glassmorphism, gradients, positioning, design tokens, 
   assert.ok(pvHtml.includes("--oak-primary: #0f766e"));
   assert.ok(pvHtml.includes("prefers-reduced-motion: reduce"));
   assert.ok(pvHtml.includes("oak-target-modal-open"));
-  assert.ok(pvHtml.includes('"semanticTag":"article"'));
-  assert.ok(pvHtml.includes('"headingLevel":"h2"'));
+  assert.ok(pvHtml.includes("<article"));
+  assert.ok(pvHtml.includes("<h2"));
 
-  // Static export output & JS script syntax check
+  // Static export output & oak.js runtime syntax check
   const files = compileProjectToStaticFiles(studio.state.project);
   const indexHtml = files.find(f => f.path === "index.html").content;
+  const oakJs = files.find(f => f.path === "oak.js").content;
   const css = files.find(f => f.path === "styles.css").content;
-  checkInlineScriptsSyntax(indexHtml, "export-f011");
+  const tmpOakJs = path.join(os.tmpdir(), `oak-f011-js-${Date.now()}.js`);
+  fs.writeFileSync(tmpOakJs, oakJs, "utf8");
+  try {
+    execFileSync(process.execPath, ["--check", tmpOakJs], { stdio: "pipe" });
+  } finally {
+    fs.rmSync(tmpOakJs, { force: true });
+  }
+  assert.ok(indexHtml.includes('<script defer src="oak.js"></script>'));
 
   assert.ok(indexHtml.includes("fonts.googleapis.com/css2"));
   assert.ok(indexHtml.includes("<h2"));

@@ -152,7 +152,7 @@ test("PAGE actions (setHomePageAcorn, copyPageStyle/pastePageStyle) and expanded
   assert.match(html, /<meta name="robots" content="noindex, nofollow" \/>/);
   assert.match(html, /<link rel="icon" href="assets\//);
   assert.match(css, /scroll-behavior:\s*smooth/);
-  assert.match(css, /max-width:\s*1200px/);
+  assert.match(css, /max-(?:inline-size|width):\s*1200px/);
   assert.match(css, /linear-gradient\(rgba\(0,0,0,0\.4\)/);
   assert.match(css, /font-family:\s*Georgia, serif/);
 });

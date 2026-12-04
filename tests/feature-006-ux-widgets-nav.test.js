@@ -176,10 +176,10 @@ test("Starter templates, SEO, sitemap.xml, lightbox, form, data: URI assets, and
   assert.ok(getViewAcorn(restPage, "normal").children.length >= 3);
   assert.ok(getViewAcorn(contactPage, "normal").children.length >= 2);
 
-  // Preview builds cleanly and has lightbox, bag drawer, IntersectionObserver
+  // Preview builds cleanly and has compiled lightbox, bag drawer, IntersectionObserver
   const previewHtml = buildPreviewTabHtml(studio.state.project);
-  assert.match(previewHtml, /id="oak-lightbox"/);
-  assert.match(previewHtml, /id="oak-bag-drawer"/);
+  assert.match(previewHtml, /oak-lightbox/);
+  assert.match(previewHtml, /oak-bag-drawer/);
   assert.match(previewHtml, /IntersectionObserver/);
 
   const files = compileProjectToStaticFiles(studio.state.project);

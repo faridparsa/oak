@@ -89,7 +89,7 @@ test("Button variants and themetoggle render and export with expected semantic H
   assert.match(css, /background:\s*transparent/);
 
   const pvHtml = buildPreviewTabHtml(studio.state.project);
-  assert.match(pvHtml, /☾ Dark Mode/);
+  assert.match(pvHtml, /Dark Mode/);
 });
 
 test("Table grid dimension builder and tableTheme presets render in preview and static export", () => {
@@ -113,8 +113,7 @@ test("Table grid dimension builder and tableTheme presets render in preview and 
   assert.equal(getLeafHtmlChild(mobileView.children[0]).tableTheme, "dark");
 
   const pvHtml = buildPreviewTabHtml(studio.state.project);
-  assert.match(pvHtml, /oak-table--/);
-  assert.match(pvHtml, /"tableTheme":"dark"/);
+  assert.match(pvHtml, /oak-table--dark/);
 
   const files = compileProjectToStaticFiles(studio.state.project);
   const indexHtml = files.find(f => f.path === "index.html").content;
@@ -185,6 +184,7 @@ test("menu.includeThemeToggle renders working Dark Mode toggle in structured nav
 
   const files = compileProjectToStaticFiles(studio.state.project);
   const indexHtml = files.find(f => f.path === "index.html").content;
+  const oakJs = files.find(f => f.path === "oak.js").content;
   assert.match(indexHtml, /class="oak-nav-theme oak-theme-toggle"/);
-  assert.match(indexHtml, /oak-dark/);
+  assert.match(oakJs, /oak-dark/);
 });

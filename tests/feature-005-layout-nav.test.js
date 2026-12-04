@@ -158,10 +158,10 @@ test("staticExporter emits modern CSS (flex, grid, container-type, rem, clamp, c
   assert.ok(indexHtml.includes('href="about.html"'));
   assert.ok(indexHtml.includes("oak-nav-toggle"));
 
-  // Live preview includes navigation payload
+  // Live preview includes compiled container-type CSS in srcdoc payload
   const previewHtml = buildPreviewTabHtml(studio.state.project, home.id);
   assert.ok(previewHtml.includes("Oak Studio"));
-  assert.ok(previewHtml.includes("containerType"));
+  assert.ok(previewHtml.includes("container-type: inline-size;"));
 });
 
 test("studio HTML includes tabbed Right Panel (Properties | Navigation) and Navigation dock flyout", () => {

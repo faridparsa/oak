@@ -1,3 +1,4 @@
+import { compileProjectToStaticFiles, getPageFilename } from "../compiler/staticExporter.js";
 import { COMPOSITE_EDITABLE_TYPES } from "../core/constants.js";
 import { getLeafHtmlChild, isLeafAcorn } from "../core/schema.js";
 
@@ -10,24 +11,37 @@ export function closeAcornContextMenu() {
   }
 }
 
-/**
- * Show a floating right-click context menu for an Acorn on canvas or in the Acorns left tree.
- */
-export function showAcornContextMenu(studio, layer, clientX, clientY, onRender, hooks = {}) {
-  closeAcornContextMenu();
-  if (!layer) return;
+function mountContextMenu(menu, clientX, clientY) {
+  document.body.appendChild(menu);
+  activeMenuEl = menu;
 
-  const { state } = studio;
-  if (!state.selectedIds.includes(layer.id)) {
-    state.selectedIds = [layer.id];
-  }
+  const rect = menu.getBoundingClientRect();
+  const left = Math.min(window.innerWidth - rect.width - 8, Math.max(8, clientX));
+  const top = Math.min(window.innerHeight - rect.height - 8, Math.max(8, clientY));
+  menu.style.left = left + "px";
+  menu.style.top = top + "px";
 
-  const isContainer = layer.type === "group" && !isLeafAcorn(layer);
-  const leafChild = getLeafHtmlChild(layer);
-  const canConvertComposite = Boolean(leafChild && COMPOSITE_EDITABLE_TYPES.has(leafChild.type));
-  const canGroup = state.selectedIds.length >= 2;
-  const canPaste = Boolean(state.copiedStyle);
+  const onOutside = (ev) => {
+    if (!menu.contains(ev.target)) {
+      closeAcornContextMenu();
+      window.removeEventListener("mousedown", onOutside);
+      window.removeEventListener("keydown", onEsc);
+    }
+  };
+  const onEsc = (ev) => {
+    if (ev.key === "Escape") {
+      closeAcornContextMenu();
+      window.removeEventListener("mousedown", onOutside);
+      window.removeEventListener("keydown", onEsc);
+    }
+  };
+  setTimeout(() => {
+    window.addEventListener("mousedown", onOutside);
+    window.addEventListener("keydown", onEsc);
+  }, 0);
+}
 
+function makeMenuBuilder() {
   const menu = document.createElement("div");
   menu.className = "oak-ctx-menu";
   menu.setAttribute("role", "menu");
@@ -51,6 +65,29 @@ export function showAcornContextMenu(studio, layer, clientX, clientY, onRender, 
     sep.className = "oak-ctx-sep";
     menu.appendChild(sep);
   };
+
+  return { menu, addItem, addSep };
+}
+
+/**
+ * Show a floating right-click context menu for an Acorn on canvas or in the Acorns left tree.
+ */
+export function showAcornContextMenu(studio, layer, clientX, clientY, onRender, hooks = {}) {
+  closeAcornContextMenu();
+  if (!layer) return;
+
+  const { state } = studio;
+  if (!state.selectedIds.includes(layer.id)) {
+    state.selectedIds = [layer.id];
+  }
+
+  const isContainer = layer.type === "group" && !isLeafAcorn(layer);
+  const leafChild = getLeafHtmlChild(layer);
+  const canConvertComposite = Boolean(leafChild && COMPOSITE_EDITABLE_TYPES.has(leafChild.type));
+  const canGroup = state.selectedIds.length >= 2;
+  const canPaste = Boolean(state.copiedStyle);
+
+  const { menu, addItem, addSep } = makeMenuBuilder();
 
   if (hooks.onEditText) {
     addItem("Edit Text", () => hooks.onEditText(layer));
@@ -131,32 +168,73 @@ export function showAcornContextMenu(studio, layer, clientX, clientY, onRender, 
   addSep();
   addItem("Delete", () => { studio.deleteSelected(); onRender(); }, { danger: true, shortcut: "Del" });
 
-  document.body.appendChild(menu);
-  activeMenuEl = menu;
+  mountContextMenu(menu, clientX, clientY);
+}
 
-  // Keep within viewport bounds
-  const rect = menu.getBoundingClientRect();
-  const left = Math.min(window.innerWidth - rect.width - 8, Math.max(8, clientX));
-  const top = Math.min(window.innerHeight - rect.height - 8, Math.max(8, clientY));
-  menu.style.left = left + "px";
-  menu.style.top = top + "px";
+/**
+ * Show a floating right-click context menu for a PAGE Acorn card in Site Map.
+ */
+export function showPageContextMenu(studio, page, clientX, clientY, onRender, hooks = {}) {
+  closeAcornContextMenu();
+  if (!page) return;
 
-  const onOutside = (ev) => {
-    if (!menu.contains(ev.target)) {
-      closeAcornContextMenu();
-      window.removeEventListener("mousedown", onOutside);
-      window.removeEventListener("keydown", onEsc);
+  const { state } = studio;
+  const pages = state.pages || [];
+  const isHome = pages[0]?.id === page.id;
+  const { menu, addItem, addSep } = makeMenuBuilder();
+
+  addItem("Open Page", () => {
+    state.focusStack = [page.id];
+    state.selectedIds = [];
+    onRender();
+    if (hooks.onOpen) hooks.onOpen(page);
+  });
+  addItem("Rename Page", () => {
+    const next = prompt("Rename Page Acorn:", page.name || "");
+    if (next && next.trim()) {
+      studio.renamePageAcorn(page.id, next.trim());
+      onRender();
     }
-  };
-  const onEsc = (ev) => {
-    if (ev.key === "Escape") {
-      closeAcornContextMenu();
-      window.removeEventListener("mousedown", onOutside);
-      window.removeEventListener("keydown", onEsc);
-    }
-  };
-  setTimeout(() => {
-    window.addEventListener("mousedown", onOutside);
-    window.addEventListener("keydown", onEsc);
-  }, 0);
+  });
+  addItem("Duplicate Page", () => {
+    studio.duplicatePageAcorn(page.id);
+    onRender();
+  });
+  addItem("Set as Home Page", () => {
+    studio.setHomePageAcorn(page.id);
+    onRender();
+  }, { disabled: isHome });
+
+  addSep();
+  addItem("Copy Page Style", () => {
+    studio.copyPageStyle(page.id);
+    onRender();
+  });
+  addItem("Paste Page Style", () => {
+    studio.pastePageStyle(page.id);
+    onRender();
+  }, { disabled: !state.copiedPageStyle });
+
+  addSep();
+  addItem("Export Page HTML", () => {
+    const files = compileProjectToStaticFiles(state.project);
+    const fname = getPageFilename(pages, page.id);
+    const match = files.find(f => f.path === fname);
+    if (!match || typeof match.content !== "string") return;
+    const blob = new Blob([match.content], { type: "text/html" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fname;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  addSep();
+  addItem("Delete Page", () => {
+    studio.deletePageAcorn(page.id);
+    onRender();
+  }, { danger: true, disabled: pages.length <= 1 });
+
+  mountContextMenu(menu, clientX, clientY);
 }

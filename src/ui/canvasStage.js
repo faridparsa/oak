@@ -13,7 +13,7 @@ import {
   syncLeafChildSize
 } from "../core/schema.js";
 import { computeSmartGuides, snapValue } from "../core/state.js";
-import { showAcornContextMenu } from "./contextMenu.js";
+import { showAcornContextMenu, showPageContextMenu } from "./contextMenu.js";
 import { applyHtmlNodeVisual, escapeHtml } from "./renderElement.js";
 
 let lastAcornClick = { id: null, time: 0 };
@@ -131,6 +131,13 @@ export function renderSiteMap(studio, onRender) {
 
     const card = document.createElement("div");
     card.className = "sitemap-card";
+    card.oncontextmenu = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      showPageContextMenu(studio, page, e.clientX, e.clientY, onRender, {
+        onOpen: () => triggerZoomAnim(studio, "acorn-focus-in")
+      });
+    };
     card.onclick = () => {
       state.focusStack = [page.id];
       state.selectedIds = [];
@@ -704,6 +711,50 @@ export function renderCanvasStage(studio, onRender) {
   canvas.classList.toggle("grid-on", state.showGrid);
   canvas.innerHTML = "";
 
+  // Apply PAGE background & typography defaults onto canvas stage
+  const pg = studio.getCurrentPageAcorn();
+  if (!isFocusedChild && pg) {
+    const bg = pg.background || {};
+    const typ = pg.typography || {};
+    canvas.style.backgroundColor = bg.color || "#ffffff";
+    const bgLayers = [];
+    if (bg.overlayOpacity && Number(bg.overlayOpacity) > 0) {
+      const ovCol = bg.overlayColor || "#000000";
+      const op = Math.min(1, Math.max(0, Number(bg.overlayOpacity)));
+      const r = parseInt(ovCol.slice(1, 3) || "0", 16);
+      const g = parseInt(ovCol.slice(3, 5) || "0", 16);
+      const b = parseInt(ovCol.slice(5, 7) || "0", 16);
+      bgLayers.push(`linear-gradient(rgba(${r},${g},${b},${op}), rgba(${r},${g},${b},${op}))`);
+    }
+    if (bg.gradientEnabled) {
+      bgLayers.push(`linear-gradient(${bg.gradientDir || "135deg"}, ${bg.gradientStart || "#f8fafc"}, ${bg.gradientEnd || "#e0e7ff"})`);
+    }
+    if (bg.image) {
+      bgLayers.push(`url('${bg.image}')`);
+    }
+    if (!state.showGrid) {
+      canvas.style.backgroundImage = bgLayers.join(", ") || "none";
+      canvas.style.backgroundSize = bg.image ? (bg.size || "cover") : "";
+      canvas.style.backgroundPosition = bg.position || "50% 50%";
+      canvas.style.backgroundRepeat = bg.repeat || "no-repeat";
+    } else {
+      canvas.style.backgroundImage = bgLayers.length ? `radial-gradient(#cbd5e1 1px, transparent 1px), ${bgLayers.join(", ")}` : "";
+      canvas.style.backgroundSize = bgLayers.length ? `16px 16px, ${bg.size || "cover"}` : "";
+      canvas.style.backgroundPosition = bgLayers.length ? `0 0, ${bg.position || "50% 50%"}` : "";
+      canvas.style.backgroundRepeat = bgLayers.length ? `repeat, ${bg.repeat || "no-repeat"}` : "";
+    }
+    canvas.style.fontFamily = typ.fontFamily || "";
+    canvas.style.color = typ.color || "#18181b";
+  } else {
+    canvas.style.backgroundColor = "";
+    canvas.style.backgroundImage = "";
+    canvas.style.backgroundSize = "";
+    canvas.style.backgroundPosition = "";
+    canvas.style.backgroundRepeat = "";
+    canvas.style.fontFamily = "";
+    canvas.style.color = "";
+  }
+
   const scopeItems = [...studio.getLayers()]
     .filter(l => l.visible !== false)
     .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
@@ -733,7 +784,13 @@ export function renderCanvasStage(studio, onRender) {
         viewport: state.currentViewport
       });
       el.appendChild(innerWrap);
-      if (layer.fill) el.style.background = layer.fill;
+      if (layer.fill) el.style.backgroundColor = layer.fill;
+      if (layer.backgroundImage) {
+        el.style.backgroundImage = `url('${layer.backgroundImage}')`;
+        el.style.backgroundSize = layer.backgroundSize || "cover";
+        el.style.backgroundPosition = layer.backgroundPosition || "50% 50%";
+        el.style.backgroundRepeat = "no-repeat";
+      }
       if (layer.radius !== undefined) el.style.borderRadius = layer.radius + "px";
       if (layer.borderWidth && Number(layer.borderWidth) > 0) {
         el.style.border = `${layer.borderWidth}px solid ${layer.borderColor || "#3b82f6"}`;

@@ -25,14 +25,22 @@ function buildPageFilenameMap(pages) {
   const map = new Map();
   const used = new Set();
   pages.forEach((page, idx) => {
-    let filename = idx === 0 ? "index.html" : `${slugifyPageName(page.name)}.html`;
+    const customSlug = page.slug ? slugifyPageName(page.slug) : "";
+    let filename = customSlug
+      ? `${customSlug}.html`
+      : (idx === 0 ? "index.html" : `${slugifyPageName(page.name)}.html`);
     if (used.has(filename)) {
-      filename = `${slugifyPageName(page.name)}-${idx + 1}.html`;
+      const base = customSlug || slugifyPageName(page.name);
+      filename = `${base}-${idx + 1}.html`;
     }
     used.add(filename);
     map.set(page.id, filename);
   });
   return map;
+}
+
+export function getPageFilename(pages, pageId) {
+  return buildPageFilenameMap(pages).get(pageId) || "index.html";
 }
 
 function sanitizeClassId(id) {
@@ -191,22 +199,165 @@ function renderStaticNodeHtml(node, currentPageId, pageHrefMap, navigation, bund
 
   let inner = "";
   if (node.type === "group" && !leafChild) {
-    const childrenHtml = (node.children || [])
-      .filter(c => c.visible !== false)
-      .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0))
-      .map(c => renderStaticNodeHtml(c, currentPageId, pageHrefMap, navigation, bundler, ctx, indent + "  "))
-      .filter(Boolean)
-      .join("\n");
-    const isForm = containerHasInputs(node) || Boolean(node.formAction);
-    if (isForm) {
-      ctx.hasForms = true;
-      const actionAttr = node.formAction ? ` action="${escapeHtml(node.formAction)}"` : ' data-oak-inline-form="true"';
-      const methodAttr = ` method="${escapeHtml(node.formMethod || "POST")}"`;
-      const successMsg = escapeHtml(node.formSuccessMsg || "Thank you! Submission received.");
-      inner = `${indent}<form class="${cls} oak-container oak-form" aria-label="${escapeHtml(node.name)}"${actionAttr}${methodAttr}${revealAttr}>\n${childrenHtml}\n${indent}  <div class="oak-form-status" role="status" aria-live="polite" style="display:none;">${successMsg}</div>\n${indent}</form>`;
+    const visKids = (node.children || []).filter(c => c.visible !== false).sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+    const role = node.widgetRole;
+    if (role === "nav") {
+      const menus = navigation?.menus || [];
+      const menu = menus.find(m => m.id === (node.menuId || navigation?.activeMenuId)) || menus[0] || { id: "nav_main", name: "Main Menu", orientation: "horizontal", mobileMode: "dots", sticky: false, items: [] };
+      const navId = sanitizeClassId(node.id);
+      const orientCls = menu.orientation === "vertical" ? "oak-nav--vertical" : "oak-nav--horizontal";
+      const stickyCls = menu.sticky ? " oak-nav--sticky" : "";
+      const mode = menu.mobileMode === "hamburger" ? "drawer" : (menu.mobileMode || "dots");
+      const modeCls = ` oak-nav--mobile-${mode}`;
+      const toggleLabel = mode === "drawer" ? "&#9776;" : "&middot;&middot;&middot;";
+      const drawerCloseBtn = mode === "drawer" ? `\n${indent}    <button type="button" class="oak-nav-drawer-close" aria-label="Close menu">&times;</button>` : "";
+
+      const brandChild = visKids.find(c => c.widgetPart === "nav-brand");
+      const brandLabel = brandChild ? (getLeafHtmlChild(brandChild) || brandChild).text : (menu.brandLabel || "oak Site");
+      const linkChildren = visKids.filter(c => (getLeafHtmlChild(c) || c).type === "navlink");
+      const themeChild = visKids.find(c => (getLeafHtmlChild(c) || c).type === "themetoggle");
+      const ctaChild = visKids.find(c => c.widgetPart === "nav-cta");
+      const otherKids = visKids.filter(c => c !== brandChild && !linkChildren.includes(c) && c !== themeChild && c !== ctaChild);
+
+      if (menu.includeThemeToggle || themeChild) ctx.hasThemeToggle = true;
+      const themeToggleBtn = (menu.includeThemeToggle || themeChild)
+        ? `\n${indent}    <button type="button" class="oak-nav-theme oak-theme-toggle" data-oak-theme-toggle="true" aria-label="Toggle dark mode">&#9790; ${escapeHtml(themeChild ? ((getLeafHtmlChild(themeChild) || themeChild).text || "Dark Mode") : "Dark Mode")}</button>`
+        : "";
+      const ctaHref = ctaChild
+        ? (ctaChild.linkTo && pageHrefMap.get(ctaChild.linkTo) ? pageHrefMap.get(ctaChild.linkTo) : ((getLeafHtmlChild(ctaChild) || ctaChild).href || "#"))
+        : (menu.cta?.label ? resolveNavHref(menu.cta, pageHrefMap) : "");
+      const ctaLbl = ctaChild ? (getLeafHtmlChild(ctaChild) || ctaChild).text : (menu.cta?.label || "");
+      const ctaMarkup = ctaLbl ? `\n${indent}    <a class="oak-nav-cta" href="${escapeHtml(ctaHref || "#")}">${escapeHtml(ctaLbl)}</a>` : "";
+
+      const listSource = linkChildren.length > 0
+        ? linkChildren.map((c, idx) => {
+            const ch = getLeafHtmlChild(c) || c;
+            const menuMatch = (menu.items || [])[idx];
+            return {
+              label: ch.text || "Link",
+              linkTo: c.linkTo || menuMatch?.linkTo || "",
+              href: ch.href || menuMatch?.href || "",
+              children: menuMatch?.children || []
+            };
+          })
+        : (menu.items || []);
+
+      const listHtml = listSource.map((item, idx) => {
+        const href = resolveNavHref(item, pageHrefMap);
+        const isCur = item.linkTo && item.linkTo === currentPageId;
+        const activeCls = isCur ? " is-active" : "";
+        const ariaCur = isCur ? ' aria-current="page"' : "";
+        const hasSubs = Array.isArray(item.children) && item.children.length > 0;
+        if (!hasSubs) {
+          return `${indent}      <li><a class="oak-nav-link${activeCls}" href="${escapeHtml(href)}"${ariaCur}>${escapeHtml(item.label)}</a></li>`;
+        }
+        const subs = item.children.map(sub => {
+          const shref = resolveNavHref(sub, pageHrefMap);
+          const subCur = sub.linkTo && sub.linkTo === currentPageId ? ' class="oak-nav-sublink is-active" aria-current="page"' : ' class="oak-nav-sublink"';
+          return `${indent}            <li><a${subCur} href="${escapeHtml(shref)}">${escapeHtml(sub.label)}</a></li>`;
+        }).join("\n");
+        return `${indent}      <li class="oak-nav-dropdown">
+${indent}        <details>
+${indent}          <summary class="oak-nav-link oak-nav-anchor-${navId}-${idx}${activeCls}"${ariaCur}>${escapeHtml(item.label)} &#9662;</summary>
+${indent}          <ul class="oak-nav-submenu oak-nav-sub-${navId}-${idx}">
+${subs}
+${indent}          </ul>
+${indent}        </details>
+${indent}      </li>`;
+      }).join("\n");
+
+      const extraKidsHtml = otherKids
+        .map(c => renderStaticNodeHtml(c, currentPageId, pageHrefMap, navigation, bundler, ctx, indent + "    "))
+        .filter(Boolean)
+        .join("\n");
+
+      inner = `${indent}<nav class="${cls} oak-nav ${orientCls}${stickyCls}${modeCls}" aria-label="${escapeHtml(menu.name || node.name)}"${revealAttr}>
+${indent}  <div class="oak-nav-brand">${escapeHtml(brandLabel)}</div>
+${indent}  <button type="button" class="oak-nav-toggle oak-nav-ovf-${navId}" aria-expanded="false" aria-controls="nav-panel-${navId}">${toggleLabel}</button>
+${indent}  <div class="oak-nav-panel oak-nav-panel-${navId}" id="nav-panel-${navId}">${drawerCloseBtn}
+${indent}    <ul class="oak-nav-list">
+${listHtml}
+${indent}    </ul>${extraKidsHtml ? `\n${extraKidsHtml}` : ""}${themeToggleBtn}${ctaMarkup}
+${indent}  </div>
+${indent}</nav>`;
+    } else if (role === "accordion" && visKids.length >= 2) {
+      const pairs = [];
+      for (let i = 0; i < visKids.length; i += 2) {
+        const t = getLeafHtmlChild(visKids[i]) || visKids[i];
+        const b = visKids[i + 1] ? (getLeafHtmlChild(visKids[i + 1]) || visKids[i + 1]) : null;
+        pairs.push(`${indent}  <details class="oak-acc-item"><summary>${escapeHtml(t.text || visKids[i].name)}</summary><p>${escapeHtml(b ? (b.text || "") : "")}</p></details>`);
+      }
+      inner = `${indent}<div class="${cls} oak-accordion"${revealAttr}>\n${pairs.join("\n")}\n${indent}</div>`;
+    } else if (role === "beforeafter" && visKids.length >= 2) {
+      ctx.hasBeforeAfter = true;
+      const bImg = getLeafHtmlChild(visKids[0]) || visKids[0];
+      const aImg = getLeafHtmlChild(visKids[1]) || visKids[1];
+      const bLbl = visKids[2] ? (getLeafHtmlChild(visKids[2]) || visKids[2]) : null;
+      const aLbl = visKids[3] ? (getLeafHtmlChild(visKids[3]) || visKids[3]) : null;
+      const bSrc = bundler.bundleUrl(bImg.src || "", "before");
+      const aSrc = bundler.bundleUrl(aImg.src || "", "after");
+      inner = `${indent}<div class="${cls} oak-beforeafter"${revealAttr}>
+${indent}  <img class="oak-ba-after" src="${escapeHtml(aSrc)}" alt="${escapeHtml(aLbl?.text || "After")}" />
+${indent}  <div class="oak-ba-before-wrap"><img class="oak-ba-before" src="${escapeHtml(bSrc)}" alt="${escapeHtml(bLbl?.text || "Before")}" /></div>
+${indent}  <input class="oak-ba-range" type="range" min="0" max="100" value="50" aria-label="Comparison slider" />
+${indent}  <span class="oak-ba-tag left">${escapeHtml(bLbl?.text || "Before")}</span>
+${indent}  <span class="oak-ba-tag right">${escapeHtml(aLbl?.text || "After")}</span>
+${indent}</div>`;
+    } else if (role === "carousel" && visKids.length >= 2) {
+      ctx.hasCarousel = true;
+      const imgs = visKids.filter(c => (getLeafHtmlChild(c) || c).type === "image");
+      const titles = visKids.filter(c => (getLeafHtmlChild(c) || c).type === "heading");
+      const caps = visKids.filter(c => (getLeafHtmlChild(c) || c).type === "text");
+      const slides = (imgs.length ? imgs : [visKids[0]]).map((im, idx) => ({
+        src: bundler.bundleUrl((getLeafHtmlChild(im) || im).src || "", `slide-${idx + 1}`),
+        title: titles[idx] ? (getLeafHtmlChild(titles[idx]) || titles[idx]).text : im.name,
+        caption: caps[idx] ? (getLeafHtmlChild(caps[idx]) || caps[idx]).text : ""
+      }));
+      inner = `${indent}<div class="${cls} oak-carousel" data-oak-carousel="true"${revealAttr}>
+${indent}  <div class="oak-carousel-track">
+${slides.map((s, idx) => `${indent}    <figure class="oak-carousel-slide${idx === 0 ? " is-active" : ""}"><img src="${escapeHtml(s.src)}" alt="${escapeHtml(s.title)}" /><figcaption><strong>${escapeHtml(s.title)}</strong><span>${escapeHtml(s.caption)}</span></figcaption></figure>`).join("\n")}
+${indent}  </div>
+${indent}  <button type="button" class="oak-car-prev" aria-label="Previous slide">&lsaquo;</button>
+${indent}  <button type="button" class="oak-car-next" aria-label="Next slide">&rsaquo;</button>
+${indent}  <div class="oak-car-dots">${slides.map((_, idx) => `<button type="button" class="oak-car-dot${idx === 0 ? " is-active" : ""}" data-slide="${idx}" aria-label="Slide ${idx + 1}"></button>`).join("")}</div>
+${indent}</div>`;
+    } else if (role === "product" && visKids.length >= 2) {
+      ctx.hasCommerce = true;
+      const meta = node.widgetMeta || {};
+      const imgCh = visKids.find(c => (getLeafHtmlChild(c) || c).type === "image");
+      const titleCh = visKids.find(c => (getLeafHtmlChild(c) || c).type === "heading");
+      const priceCh = visKids.find(c => (getLeafHtmlChild(c) || c).type === "text");
+      const btnCh = visKids.find(c => (getLeafHtmlChild(c) || c).type === "button");
+      const pTitle = (titleCh ? (getLeafHtmlChild(titleCh) || titleCh).text : meta.title) || "Product";
+      const pPrice = priceCh ? parseFloat(String((getLeafHtmlChild(priceCh) || priceCh).text || meta.price || 0).replace(/[^0-9.]/g, "")) : Number(meta.price ?? 48);
+      const pCurr = meta.currency || "$";
+      const pSrc = bundler.bundleUrl(imgCh ? ((getLeafHtmlChild(imgCh) || imgCh).src || "") : "", pTitle);
+      const variants = Array.isArray(meta.variants) ? meta.variants : [];
+      inner = `${indent}<article class="${cls} oak-product" data-title="${escapeHtml(pTitle)}" data-price="${Number.isFinite(pPrice) ? pPrice : 0}" data-currency="${escapeHtml(pCurr)}" data-checkout="${escapeHtml(meta.checkoutUrl || "")}"${revealAttr}>
+${indent}  <img class="oak-product-img" src="${escapeHtml(pSrc)}" alt="${escapeHtml(pTitle)}" />
+${indent}  <div class="oak-product-body">
+${indent}    <div class="oak-product-head"><h3>${escapeHtml(pTitle)}</h3><span>${escapeHtml(pCurr)}${Number.isFinite(pPrice) ? pPrice : 0}</span></div>
+${variants.length ? `${indent}    <select class="oak-product-variant">${variants.map(v => `<option>${escapeHtml(v)}</option>`).join("")}</select>\n` : ""}${indent}    <button type="button" class="oak-product-add">${escapeHtml(btnCh ? (getLeafHtmlChild(btnCh) || btnCh).text : "Add to Bag")}</button>
+${indent}  </div>
+${indent}</article>`;
     } else {
-      const tag = (node.y || 0) <= 24 && (node.width || 0) >= 600 ? "header" : "section";
-      inner = `${indent}<${tag} class="${cls} oak-container" aria-label="${escapeHtml(node.name)}"${revealAttr}>\n${childrenHtml}\n${indent}</${tag}>`;
+      const isForm = containerHasInputs(node) || Boolean(node.formAction);
+      const childCtx = isForm ? { ...ctx, inForm: true } : ctx;
+      const childrenHtml = visKids
+        .map(c => renderStaticNodeHtml(c, currentPageId, pageHrefMap, navigation, bundler, childCtx, indent + "  "))
+        .filter(Boolean)
+        .join("\n");
+      Object.assign(ctx, childCtx, { inForm: ctx.inForm });
+      if (isForm) {
+        ctx.hasForms = true;
+        const actionAttr = node.formAction ? ` action="${escapeHtml(node.formAction)}"` : ' data-oak-inline-form="true"';
+        const methodAttr = ` method="${escapeHtml(node.formMethod || "POST")}"`;
+        const successMsg = escapeHtml(node.formSuccessMsg || "Thank you! Submission received.");
+        inner = `${indent}<form class="${cls} oak-container oak-form" aria-label="${escapeHtml(node.name)}"${actionAttr}${methodAttr}${revealAttr}>\n${childrenHtml}\n${indent}  <div class="oak-form-status" role="status" aria-live="polite" style="display:none;">${successMsg}</div>\n${indent}</form>`;
+      } else {
+        const tag = (node.y || 0) <= 24 && (node.width || 0) >= 600 ? "header" : "section";
+        inner = `${indent}<${tag} class="${cls} oak-container" aria-label="${escapeHtml(node.name)}"${revealAttr}>\n${childrenHtml}\n${indent}</${tag}>`;
+      }
     }
   } else if (el.type === "nav") {
     inner = renderNavNodeHtml(node, el, currentPageId, pageHrefMap, navigation, indent, ctx);
@@ -343,7 +494,7 @@ const SHADOW_CSS = {
   lg: "0 16px 36px rgba(0, 0, 0, 0.22)"
 };
 
-function buildNodeRuleCss(node, baseW, parentLayoutMode = "freeform", vpKey = "normal") {
+function buildNodeRuleCss(node, baseW, parentLayoutMode = "freeform", vpKey = "normal", bundler = null) {
   const leafChild = getLeafHtmlChild(node);
   const el = leafChild || node;
   const isContainer = node.type === "group" && !leafChild;
@@ -423,7 +574,11 @@ function buildNodeRuleCss(node, baseW, parentLayoutMode = "freeform", vpKey = "n
       props.push(`gap: ${pxToRem(layout.gap ?? 12)};`);
       props.push(`align-items: ${layout.alignItems || "stretch"};`);
     }
-    if (node.fill) props.push(`background: ${node.fill};`);
+    if (node.fill) props.push(`background-color: ${node.fill};`);
+    if (node.backgroundImage) {
+      const bgUrl = bundler ? bundler.bundleUrl(node.backgroundImage, `${node.name || "container"}-bg`) : node.backgroundImage;
+      props.push(`background-image: url('${bgUrl}'); background-size: ${node.backgroundSize || "cover"}; background-position: ${node.backgroundPosition || "50% 50%"}; background-repeat: no-repeat;`);
+    }
     if (node.borderWidth && Number(node.borderWidth) > 0) {
       props.push(`border: ${node.borderWidth}px solid ${node.borderColor || "#cbd5e1"};`);
     }
@@ -482,20 +637,20 @@ function buildNodeRuleCss(node, baseW, parentLayoutMode = "freeform", vpKey = "n
   return `${cls} { ${props.join(" ")} }`;
 }
 
-function collectViewCss(page, vpKey, navigation) {
+function collectViewCss(page, vpKey, navigation, bundler = null) {
   const view = getViewAcorn(page, vpKey);
   if (!view) return [];
   const baseW = VIEWPORTS[vpKey].width;
   const rules = [];
   const walk = (list, parentW, parentLayoutMode) => {
     for (const node of list || []) {
-      rules.push(buildNodeRuleCss(node, parentW, parentLayoutMode, vpKey));
+      rules.push(buildNodeRuleCss(node, parentW, parentLayoutMode, vpKey, bundler));
       const leafChild = getLeafHtmlChild(node);
       const el = leafChild || node;
-      if (el.type === "nav" && vpKey === "normal") {
+      if ((el.type === "nav" || node.widgetRole === "nav") && vpKey === "normal") {
         const navId = sanitizeClassId(node.id);
         const menus = navigation?.menus || [];
-        const menu = menus.find(m => m.id === (el.menuId || navigation?.activeMenuId)) || menus[0];
+        const menu = menus.find(m => m.id === (el.menuId || node.menuId || navigation?.activeMenuId)) || menus[0];
         rules.push(`.oak-nav-ovf-${navId} { anchor-name: --oak-overflow-${navId}; }`);
         rules.push(`.oak-nav-panel-${navId} { position-anchor: --oak-overflow-${navId}; }`);
         (menu?.items || []).forEach((item, idx) => {
@@ -640,11 +795,52 @@ export function compileProjectToStaticFiles(project) {
     cssChunks.push(":root { scroll-padding-top: 5rem; }");
   }
 
+  if (pages.some(p => p.smoothScroll !== false)) {
+    cssChunks.push("html { scroll-behavior: smooth; }");
+  }
+
   pages.forEach(page => {
     const normView = getViewAcorn(page, "normal");
     const normHeight = Math.max(540, normView?.height || 540, ...(normView?.children || []).map(c => (c.y || 0) + (c.height || 32) + 32));
-    cssChunks.push(`.page-${sanitizeClassId(page.id)} { min-height: ${pxToRem(normHeight)}; }`);
-    cssChunks.push(...collectViewCss(page, "normal", navigation));
+    const pgCls = `.page-${sanitizeClassId(page.id)}`;
+    const bg = page.background || {};
+    const typ = page.typography || {};
+    const pageProps = [
+      `min-height: ${pxToRem(normHeight)};`,
+      `max-width: ${page.maxWidth || "1440px"};`,
+      `padding: ${pxToRem(page.padding || 0)};`,
+      `overflow-x: ${page.overflowX || "hidden"};`
+    ];
+    if (bg.color && bg.color !== "#ffffff") pageProps.push(`background-color: ${bg.color};`);
+    const bgLayers = [];
+    if (bg.overlayOpacity && Number(bg.overlayOpacity) > 0) {
+      const oc = bg.overlayColor || "#000000";
+      const r = parseInt(oc.slice(1, 3) || "0", 16);
+      const g = parseInt(oc.slice(3, 5) || "0", 16);
+      const b = parseInt(oc.slice(5, 7) || "0", 16);
+      bgLayers.push(`linear-gradient(rgba(${r},${g},${b},${bg.overlayOpacity}), rgba(${r},${g},${b},${bg.overlayOpacity}))`);
+    }
+    if (bg.gradientEnabled) {
+      bgLayers.push(`linear-gradient(${bg.gradientDir || "135deg"}, ${bg.gradientStart || "#f8fafc"}, ${bg.gradientEnd || "#e0e7ff"})`);
+    }
+    if (bg.image) {
+      const bUrl = bundler.bundleUrl(bg.image, `${page.name}-bg`);
+      bgLayers.push(`url('${bUrl}')`);
+    }
+    if (bgLayers.length) {
+      pageProps.push(`background-image: ${bgLayers.join(", ")};`);
+      pageProps.push(`background-size: ${bg.size || "cover"};`);
+      pageProps.push(`background-position: ${bg.position || "50% 50%"};`);
+      pageProps.push(`background-repeat: ${bg.repeat || "no-repeat"};`);
+    }
+    if (typ.fontFamily) pageProps.push(`font-family: ${typ.fontFamily};`);
+    if (typ.fontSize && Number(typ.fontSize) !== 16) pageProps.push(`font-size: ${pxToRem(typ.fontSize)};`);
+    if (typ.color) pageProps.push(`color: ${typ.color};`);
+    cssChunks.push(`${pgCls} { ${pageProps.join(" ")} }`);
+    if (typ.headingColor) cssChunks.push(`${pgCls} h1 { color: ${typ.headingColor}; }`);
+    if (typ.linkColor) cssChunks.push(`${pgCls} a.oak-link { color: ${typ.linkColor}; }`);
+
+    cssChunks.push(...collectViewCss(page, "normal", navigation, bundler));
 
     const mediaMap = [
       { vp: "mobile", query: "@media (max-width: 640px)" },
@@ -654,7 +850,7 @@ export function compileProjectToStaticFiles(project) {
     for (const { vp, query } of mediaMap) {
       const vpView = getViewAcorn(page, vp);
       if (!vpView) continue;
-      const vpRules = collectViewCss(page, vp, navigation);
+      const vpRules = collectViewCss(page, vp, navigation, bundler);
       if (vpRules.length > 0) {
         cssChunks.push(`${query} {\n  ${vpRules.join("\n  ")}\n}`);
       }
@@ -662,7 +858,7 @@ export function compileProjectToStaticFiles(project) {
 
     const hasNavAcorn = (normView?.children || []).some(c => {
       const ch = getLeafHtmlChild(c) || c;
-      return ch.type === "nav" && c.visible !== false;
+      return (ch.type === "nav" || c.widgetRole === "nav") && c.visible !== false;
     });
 
     const navHtml = (!hasNavAcorn && pages.length > 1)
@@ -693,11 +889,15 @@ export function compileProjectToStaticFiles(project) {
     const seoTitle = page.seo?.title || `${page.name} — ${(project.name || "oak Site").replace(/\.oak$/i, "")}`;
     const seoDesc = page.seo?.description || "";
     const ogImg = page.seo?.ogImage ? bundler.bundleUrl(page.seo.ogImage, `og-${page.name}`) : "";
+    const favImg = page.seo?.favicon ? bundler.bundleUrl(page.seo.favicon, `favicon-${page.name}`) : "";
+    const pageLang = page.seo?.lang || "en";
     const metaTags = [
       seoDesc ? `  <meta name="description" content="${escapeHtml(seoDesc)}" />` : "",
+      page.seo?.noindex ? `  <meta name="robots" content="noindex, nofollow" />` : "",
       `  <meta property="og:title" content="${escapeHtml(seoTitle)}" />`,
       seoDesc ? `  <meta property="og:description" content="${escapeHtml(seoDesc)}" />` : "",
-      ogImg ? `  <meta property="og:image" content="${escapeHtml(ogImg)}" />` : ""
+      ogImg ? `  <meta property="og:image" content="${escapeHtml(ogImg)}" />` : "",
+      favImg ? `  <link rel="icon" href="${escapeHtml(favImg)}" />` : ""
     ].filter(Boolean).join("\n");
 
     const lightboxMarkup = renderCtx.hasLightbox
@@ -808,7 +1008,7 @@ export function compileProjectToStaticFiles(project) {
       `  </script>`;
 
     const html = `<!DOCTYPE html>
-<html lang="en">
+<html lang="${escapeHtml(pageLang)}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />

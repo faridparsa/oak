@@ -17,6 +17,7 @@ import {
   createId,
   deletePageAcornFromProject,
   duplicatePageAcornInProject,
+  ensurePageMetadata,
   ensureProjectNavigation,
   findAcornById,
   getFlatContentNodes,
@@ -217,7 +218,8 @@ export function inferAcornResponsiveRule(layer, page) {
 const NON_LAYOUT_ACORN_KEYS = new Set([
   "name", "opacity", "linkTo", "unitMode", "overflow", "boxShadow",
   "borderWidth", "borderColor", "fill", "radius", "layout", "sizing", "widthPercent",
-  "hoverEffect", "scrollReveal", "isGlobal", "globalId", "formAction", "formMethod", "formSuccessMsg"
+  "hoverEffect", "scrollReveal", "isGlobal", "globalId", "formAction", "formMethod", "formSuccessMsg",
+  "widgetRole", "menuId", "widgetMeta", "backgroundImage", "backgroundSize", "backgroundPosition"
 ]);
 const NON_LAYOUT_HTML_KEYS = new Set([
   "name", "text", "placeholder", "fontFamily", "fontSize", "fontWeight",
@@ -271,6 +273,7 @@ export function createStudioState(initialProject = null, onChange = null) {
     leftTab: "layers",
     rightTab: "properties",
     copiedStyle: null,
+    copiedPageStyle: null,
     historyStates: [],
     historyIdx: 0,
     lastFocusOrigin: { xPct: 50, yPct: 50 }
@@ -704,43 +707,14 @@ export function createStudioState(initialProject = null, onChange = null) {
     }
   }
 
-  function addHtmlElementAcorn(type, opts = {}) {
-    const sc = getCurrentScopeAcorn();
-    if (!sc) return null;
-    const mergedOverrides = { ...(state.pendingElementOverrides || {}), ...(opts.overrides || {}) };
-    const htmlNode = createHtmlElementNode(type, mergedOverrides, state.fgColor);
-    const width = opts.isClick ? htmlNode.width : (opts.width ?? htmlNode.width);
-    const height = opts.isClick ? htmlNode.height : (opts.height ?? htmlNode.height);
-    const wrapper = wrapInLeafAcorn(htmlNode, sc, {
-      x: opts.x ?? 96,
-      y: opts.y ?? 240,
-      width,
-      height,
-      zIndex: getLayers().length + 1
-    });
-    getLayers().push(wrapper);
-    syncAddAcornToOtherViews(wrapper, sc);
-    state.selectedIds = [wrapper.id];
-    state.pendingElementType = null;
-    state.pendingElementOverrides = null;
-    state.activeTool = "select";
-    recordHistory(`Added ${type}`);
-    return wrapper;
-  }
-
-  function convertAcornToEditableContainer(acornOrId) {
-    const l = typeof acornOrId === "string" ? findLayerById(acornOrId) : acornOrId;
-    if (!l) return null;
-    const leaf = getLeafHtmlChild(l);
-    if (!leaf || !COMPOSITE_EDITABLE_TYPES.has(leaf.type)) return null;
-
-    const makeChild = (type, overrides = {}, opts = {}) => {
-      const htmlNode = createHtmlElementNode(type, overrides, state.fgColor);
-      return wrapInLeafAcorn(htmlNode, l, {
+  function populateCompositeContainer(container, type, spec) {
+    const makeChild = (cType, overrides = {}, opts = {}) => {
+      const childHtml = createHtmlElementNode(cType, overrides, state.fgColor);
+      return wrapInLeafAcorn(childHtml, container, {
         x: 0,
         y: 0,
-        width: opts.width ?? htmlNode.width,
-        height: opts.height ?? htmlNode.height,
+        width: opts.width ?? childHtml.width,
+        height: opts.height ?? childHtml.height,
         zIndex: opts.zIndex ?? 1,
         linkTo: opts.linkTo || "",
         sizing: opts.sizing || { widthMode: "fixed", heightMode: "fixed" }
@@ -749,12 +723,13 @@ export function createStudioState(initialProject = null, onChange = null) {
 
     let layout = { mode: "flex-col", padding: 12, gap: 10, alignItems: "stretch", justifyContent: "flex-start", gridCols: 2 };
     const newChildren = [];
-    const innerW = Math.max(120, (l.width || 320) - 24);
+    const innerW = Math.max(120, (container.width || spec.width || 320) - 24);
 
-    if (leaf.type === "nav") {
+    if (type === "nav") {
       const nav = ensureProjectNavigation(project);
-      const menu = nav.menus.find(m => m.id === (leaf.menuId || nav.activeMenuId)) || nav.menus[0];
+      const menu = nav.menus.find(m => m.id === (spec.menuId || nav.activeMenuId)) || nav.menus[0];
       const isVertical = menu?.orientation === "vertical";
+      container.menuId = menu?.id || spec.menuId || "nav_main";
       layout = {
         mode: isVertical ? "flex-col" : "flex-row",
         padding: 10,
@@ -763,25 +738,29 @@ export function createStudioState(initialProject = null, onChange = null) {
         justifyContent: isVertical ? "flex-start" : "space-between",
         gridCols: 2
       };
-      newChildren.push(makeChild("heading", {
+      const brand = makeChild("heading", {
         name: "Nav Brand",
         text: menu?.brandLabel || "oak Site",
         fontSize: 16,
         fontWeight: "700",
-        color: leaf.color || "#18181b"
-      }, { width: 128, height: 30, zIndex: 1 }));
+        color: spec.color || "#18181b"
+      }, { width: 128, height: 30, zIndex: 1 });
+      brand.widgetPart = "nav-brand";
+      newChildren.push(brand);
       (menu?.items || []).forEach((it, idx) => {
-        newChildren.push(makeChild("navlink", {
+        const lnk = makeChild("navlink", {
           name: it.label || `Nav Link ${idx + 1}`,
           text: it.label || "Link",
-          fontSize: leaf.fontSize || 14,
-          fontWeight: leaf.fontWeight || "500",
-          color: leaf.color || "#18181b",
+          fontSize: spec.fontSize || 14,
+          fontWeight: spec.fontWeight || "500",
+          color: spec.color || "#18181b",
           href: it.href || ""
-        }, { width: 76, height: 28, zIndex: idx + 2, linkTo: it.linkTo || "" }));
+        }, { width: 76, height: 28, zIndex: idx + 2, linkTo: it.linkTo || "" });
+        lnk.widgetPart = "nav-link";
+        newChildren.push(lnk);
       });
       if (menu?.cta?.label) {
-        newChildren.push(makeChild("button", {
+        const cta = makeChild("button", {
           name: "Nav CTA",
           text: menu.cta.label,
           fill: state.fgColor,
@@ -789,125 +768,231 @@ export function createStudioState(initialProject = null, onChange = null) {
           radius: 6,
           buttonVariant: "solid",
           href: menu.cta.href || ""
-        }, { width: 112, height: 34, zIndex: newChildren.length + 1, linkTo: menu.cta.linkTo || "" }));
+        }, { width: 112, height: 34, zIndex: newChildren.length + 1, linkTo: menu.cta.linkTo || "" });
+        cta.widgetPart = "nav-cta";
+        newChildren.push(cta);
       }
       if (menu?.includeThemeToggle) {
-        newChildren.push(makeChild("themetoggle", {
+        const tgl = makeChild("themetoggle", {
           name: "Nav Theme Toggle",
           text: "Dark Mode"
-        }, { width: 112, height: 34, zIndex: newChildren.length + 1 }));
+        }, { width: 112, height: 34, zIndex: newChildren.length + 1 });
+        tgl.widgetPart = "nav-theme";
+        newChildren.push(tgl);
       }
-    } else if (leaf.type === "accordion") {
-      const items = Array.isArray(leaf.items) && leaf.items.length
-        ? leaf.items
+    } else if (type === "accordion") {
+      const items = Array.isArray(spec.items) && spec.items.length
+        ? spec.items
         : [{ title: "Frequently Asked Question 1", body: "Add your detailed answer here." }];
       items.forEach((it, idx) => {
-        newChildren.push(makeChild("heading", {
+        const hd = makeChild("heading", {
           name: `FAQ Title ${idx + 1}`,
           text: it.title || `Item ${idx + 1}`,
           fontSize: 14,
           fontWeight: "600",
-          color: leaf.color || "#18181b"
-        }, { width: innerW, height: 26, zIndex: newChildren.length + 1, sizing: { widthMode: "fill", heightMode: "fixed" } }));
-        newChildren.push(makeChild("text", {
+          color: spec.color || "#18181b"
+        }, { width: innerW, height: 26, zIndex: newChildren.length + 1, sizing: { widthMode: "fill", heightMode: "fixed" } });
+        hd.widgetPart = "faq-title";
+        const body = makeChild("text", {
           name: `FAQ Answer ${idx + 1}`,
           text: it.body || "",
           fontSize: 12,
           color: "#475569"
-        }, { width: innerW, height: 36, zIndex: newChildren.length + 1, sizing: { widthMode: "fill", heightMode: "fixed" } }));
+        }, { width: innerW, height: 36, zIndex: newChildren.length + 2, sizing: { widthMode: "fill", heightMode: "fixed" } });
+        body.widgetPart = "faq-body";
+        newChildren.push(hd, body);
       });
-    } else if (leaf.type === "beforeafter") {
+    } else if (type === "beforeafter") {
       layout = { mode: "flex-row", padding: 8, gap: 8, alignItems: "stretch", justifyContent: "space-between", gridCols: 2 };
       const halfW = Math.max(80, Math.round((innerW - 8) / 2));
-      const imgH = Math.max(96, (l.height || 220) - 44);
-      newChildren.push(makeChild("image", {
-        name: leaf.beforeLabel || "Before",
-        src: leaf.beforeSrc || "",
-        alt: leaf.beforeLabel || "Before"
-      }, { width: halfW, height: imgH, zIndex: 1 }));
-      newChildren.push(makeChild("image", {
-        name: leaf.afterLabel || "After",
-        src: leaf.afterSrc || "",
-        alt: leaf.afterLabel || "After"
-      }, { width: halfW, height: imgH, zIndex: 2 }));
-      newChildren.push(makeChild("text", {
+      const imgH = Math.max(96, (container.height || spec.height || 220) - 44);
+      const bImg = makeChild("image", {
+        name: spec.beforeLabel || "Before",
+        src: spec.beforeSrc || "",
+        alt: spec.beforeLabel || "Before"
+      }, { width: halfW, height: imgH, zIndex: 1 });
+      bImg.widgetPart = "before-img";
+      const aImg = makeChild("image", {
+        name: spec.afterLabel || "After",
+        src: spec.afterSrc || "",
+        alt: spec.afterLabel || "After"
+      }, { width: halfW, height: imgH, zIndex: 2 });
+      aImg.widgetPart = "after-img";
+      const bLbl = makeChild("text", {
         name: "Before Label",
-        text: leaf.beforeLabel || "Before",
+        text: spec.beforeLabel || "Before",
         fontSize: 12,
         fontWeight: "600"
-      }, { width: halfW, height: 24, zIndex: 3 }));
-      newChildren.push(makeChild("text", {
+      }, { width: halfW, height: 24, zIndex: 3 });
+      bLbl.widgetPart = "before-lbl";
+      const aLbl = makeChild("text", {
         name: "After Label",
-        text: leaf.afterLabel || "After",
+        text: spec.afterLabel || "After",
         fontSize: 12,
         fontWeight: "600"
-      }, { width: halfW, height: 24, zIndex: 4 }));
-    } else if (leaf.type === "carousel") {
-      const slides = Array.isArray(leaf.slides) && leaf.slides.length
-        ? leaf.slides
+      }, { width: halfW, height: 24, zIndex: 4 });
+      aLbl.widgetPart = "after-lbl";
+      newChildren.push(bImg, aImg, bLbl, aLbl);
+    } else if (type === "carousel") {
+      const slides = Array.isArray(spec.slides) && spec.slides.length
+        ? spec.slides
         : [{ src: "", title: "Slide 1", caption: "" }];
       slides.forEach((s, idx) => {
-        newChildren.push(makeChild("image", {
+        const sImg = makeChild("image", {
           name: `Slide ${idx + 1} Image`,
           src: s.src || "",
           alt: s.title || `Slide ${idx + 1}`
-        }, { width: innerW, height: 128, zIndex: newChildren.length + 1, sizing: { widthMode: "fill", heightMode: "fixed" } }));
-        newChildren.push(makeChild("heading", {
+        }, { width: innerW, height: 128, zIndex: newChildren.length + 1, sizing: { widthMode: "fill", heightMode: "fixed" } });
+        sImg.widgetPart = "slide-img";
+        const sTitle = makeChild("heading", {
           name: `Slide ${idx + 1} Title`,
           text: s.title || `Slide ${idx + 1}`,
           fontSize: 15,
           fontWeight: "700",
-          color: leaf.color || "#ffffff"
-        }, { width: innerW, height: 26, zIndex: newChildren.length + 1, sizing: { widthMode: "fill", heightMode: "fixed" } }));
+          color: spec.color || "#ffffff"
+        }, { width: innerW, height: 26, zIndex: newChildren.length + 2, sizing: { widthMode: "fill", heightMode: "fixed" } });
+        sTitle.widgetPart = "slide-title";
+        newChildren.push(sImg, sTitle);
         if (s.caption) {
-          newChildren.push(makeChild("text", {
+          const sCap = makeChild("text", {
             name: `Slide ${idx + 1} Caption`,
             text: s.caption,
             fontSize: 12,
-            color: leaf.color || "#e4e4e7"
-          }, { width: innerW, height: 24, zIndex: newChildren.length + 1, sizing: { widthMode: "fill", heightMode: "fixed" } }));
+            color: spec.color || "#e4e4e7"
+          }, { width: innerW, height: 24, zIndex: newChildren.length + 3, sizing: { widthMode: "fill", heightMode: "fixed" } });
+          sCap.widgetPart = "slide-caption";
+          newChildren.push(sCap);
         }
       });
-    } else if (leaf.type === "product") {
-      newChildren.push(makeChild("image", {
+    } else if (type === "product") {
+      container.widgetMeta = {
+        title: spec.title || "Signed Art Print",
+        price: Number(spec.price ?? 48),
+        currency: spec.currency || "$",
+        variants: Array.isArray(spec.variants) ? [...spec.variants] : ["8×10", "12×16"],
+        checkoutUrl: spec.checkoutUrl || ""
+      };
+      const pImg = makeChild("image", {
         name: "Product Photo",
-        src: leaf.src || "",
-        alt: leaf.title || "Product"
-      }, { width: innerW, height: 150, zIndex: 1, sizing: { widthMode: "fill", heightMode: "fixed" } }));
-      newChildren.push(makeChild("heading", {
+        src: spec.src || "",
+        alt: spec.title || "Product"
+      }, { width: innerW, height: 150, zIndex: 1, sizing: { widthMode: "fill", heightMode: "fixed" } });
+      pImg.widgetPart = "product-img";
+      const pTitle = makeChild("heading", {
         name: "Product Title",
-        text: leaf.title || "Signed Art Print",
+        text: spec.title || "Signed Art Print",
         fontSize: 15,
         fontWeight: "700",
-        color: leaf.color || "#18181b"
-      }, { width: innerW, height: 26, zIndex: 2, sizing: { widthMode: "fill", heightMode: "fixed" } }));
-      newChildren.push(makeChild("text", {
+        color: spec.color || "#18181b"
+      }, { width: innerW, height: 26, zIndex: 2, sizing: { widthMode: "fill", heightMode: "fixed" } });
+      pTitle.widgetPart = "product-title";
+      const pPrice = makeChild("text", {
         name: "Product Price",
-        text: `${leaf.currency || "$"}${Number(leaf.price ?? 48)}`,
+        text: `${spec.currency || "$"}${Number(spec.price ?? 48)}`,
         fontSize: 14,
         fontWeight: "600",
-        color: leaf.color || "#18181b"
-      }, { width: innerW, height: 24, zIndex: 3, sizing: { widthMode: "fill", heightMode: "fixed" } }));
-      newChildren.push(makeChild("button", {
+        color: spec.color || "#18181b"
+      }, { width: innerW, height: 24, zIndex: 3, sizing: { widthMode: "fill", heightMode: "fixed" } });
+      pPrice.widgetPart = "product-price";
+      const pBtn = makeChild("button", {
         name: "Add to Bag Button",
         text: "Add to Bag",
         fill: state.fgColor,
         color: "#ffffff",
         radius: 6
-      }, { width: innerW, height: 36, zIndex: 4, sizing: { widthMode: "fill", heightMode: "fixed" } }));
+      }, { width: innerW, height: 36, zIndex: 4, sizing: { widthMode: "fill", heightMode: "fixed" } });
+      pBtn.widgetPart = "product-btn";
+      newChildren.push(pImg, pTitle, pPrice, pBtn);
     }
 
-    l.type = "group";
-    l.name = `${leaf.name || leaf.type} Container`;
-    l.fill = leaf.fill ?? l.fill ?? "#ffffff";
-    l.borderWidth = leaf.borderWidth ?? l.borderWidth ?? 1;
-    l.borderColor = leaf.borderColor || "#e2e8f0";
-    l.radius = leaf.radius ?? l.radius ?? 8;
-    l.layout = layout;
-    l.children = newChildren;
-    linkAcornTree(l, l.parentId);
-    reflowContainerChildren(l);
+    container.type = "group";
+    container.widgetRole = type;
+    container.name = spec.name || `${type.charAt(0).toUpperCase() + type.slice(1)} Container`;
+    container.fill = spec.fill ?? container.fill ?? "#ffffff";
+    container.borderWidth = spec.borderWidth ?? container.borderWidth ?? 1;
+    container.borderColor = spec.borderColor || "#e2e8f0";
+    container.radius = spec.radius ?? container.radius ?? 8;
+    container.layout = layout;
+    container.children = newChildren;
+    linkAcornTree(container, container.parentId);
+    reflowContainerChildren(container);
     newChildren.forEach(syncLeafChildSize);
+    return container;
+  }
+
+  function addHtmlElementAcorn(type, opts = {}) {
+    const sc = getCurrentScopeAcorn();
+    if (!sc) return null;
+    const mergedOverrides = { ...(state.pendingElementOverrides || {}), ...(opts.overrides || {}) };
+    const htmlNode = createHtmlElementNode(type, mergedOverrides, state.fgColor);
+    const width = opts.isClick ? htmlNode.width : (opts.width ?? htmlNode.width);
+    const height = opts.isClick ? htmlNode.height : (opts.height ?? htmlNode.height);
+
+    let created;
+    if (COMPOSITE_EDITABLE_TYPES.has(type)) {
+      created = createContainerAcorn({
+        name: mergedOverrides.name || `${htmlNode.name || type} Container`,
+        x: opts.x ?? 96,
+        y: opts.y ?? 240,
+        width,
+        height,
+        zIndex: getLayers().length + 1,
+        widgetRole: type,
+        menuId: htmlNode.menuId
+      }, sc.id);
+      populateCompositeContainer(created, type, htmlNode);
+    } else {
+      created = wrapInLeafAcorn(htmlNode, sc, {
+        x: opts.x ?? 96,
+        y: opts.y ?? 240,
+        width,
+        height,
+        zIndex: getLayers().length + 1
+      });
+    }
+
+    getLayers().push(created);
+    syncAddAcornToOtherViews(created, sc);
+    state.selectedIds = [created.id];
+    state.pendingElementType = null;
+    state.pendingElementOverrides = null;
+    state.activeTool = "select";
+    recordHistory(`Added ${type}`);
+    return created;
+  }
+
+  function addAcornInsideContainer(containerOrId, type, opts = {}) {
+    const container = typeof containerOrId === "string" ? findLayerById(containerOrId) : containerOrId;
+    if (!container || container.type !== "group" || isLeafAcorn(container)) return null;
+    const htmlNode = createHtmlElementNode(type, opts.overrides || {}, state.fgColor);
+    const width = opts.width ?? htmlNode.width;
+    const height = opts.height ?? htmlNode.height;
+    const child = wrapInLeafAcorn(htmlNode, container, {
+      x: opts.x ?? 0,
+      y: opts.y ?? 0,
+      width,
+      height,
+      zIndex: (container.children?.length || 0) + 1
+    });
+    if (opts.widgetPart) child.widgetPart = opts.widgetPart;
+    container.children = container.children || [];
+    container.children.push(child);
+    reflowContainerChildren(container);
+    syncAddAcornToOtherViews(child, container);
+    if (container.syncId) syncComponentInstances(container);
+    if (container.isGlobal) syncGlobalAcornAcrossPages(container);
+    recordHistory(`Added ${type} to ${container.name}`);
+    return child;
+  }
+
+  function convertAcornToEditableContainer(acornOrId) {
+    const l = typeof acornOrId === "string" ? findLayerById(acornOrId) : acornOrId;
+    if (!l) return null;
+    if (l.type === "group" && !isLeafAcorn(l)) return l;
+    const leaf = getLeafHtmlChild(l);
+    if (!leaf || !COMPOSITE_EDITABLE_TYPES.has(leaf.type)) return null;
+
+    populateCompositeContainer(l, leaf.type, leaf);
 
     // Mirror converted container children across other VIEWs of the current PAGE
     const page = getCurrentPageAcorn();
@@ -928,12 +1013,15 @@ export function createStudioState(initialProject = null, onChange = null) {
         const match = view ? findByVs(view.children, l.viewSyncId) : null;
         if (!match) continue;
         match.name = l.name;
+        match.widgetRole = l.widgetRole;
+        match.menuId = l.menuId;
+        match.widgetMeta = l.widgetMeta ? structuredClone(l.widgetMeta) : undefined;
         match.fill = l.fill;
         match.borderWidth = l.borderWidth;
         match.borderColor = l.borderColor;
         match.radius = l.radius;
-        match.layout = structuredClone(layout);
-        match.children = newChildren.map(ch => {
+        match.layout = structuredClone(l.layout);
+        match.children = (l.children || []).map(ch => {
           const clone = JSON.parse(JSON.stringify(ch));
           const assignIds = (n, pId) => {
             n.id = createId(`acorn_${vk}`);
@@ -1394,6 +1482,50 @@ export function createStudioState(initialProject = null, onChange = null) {
     return true;
   }
 
+  function setHomePageAcorn(pageId) {
+    const pages = getPageAcorns(project.root);
+    const idx = pages.findIndex(p => p.id === pageId);
+    if (idx <= 0) return idx === 0;
+    const [target] = pages.splice(idx, 1);
+    pages.unshift(target);
+    pages.forEach((p, i) => { p.zIndex = i + 1; });
+    syncAutoMenusWithPages(project);
+    resetHistory(`Set ${target.name} as Home`);
+    notify("page-home");
+    return true;
+  }
+
+  function copyPageStyle(pageId) {
+    const page = state.pages.find(p => p.id === pageId);
+    if (!page) return null;
+    ensurePageMetadata(page);
+    const copied = {
+      background: structuredClone(page.background),
+      typography: structuredClone(page.typography),
+      maxWidth: page.maxWidth,
+      padding: page.padding,
+      overflowX: page.overflowX,
+      smoothScroll: page.smoothScroll
+    };
+    state.copiedPageStyle = copied;
+    return copied;
+  }
+
+  function pastePageStyle(pageId) {
+    if (!state.copiedPageStyle) return false;
+    const page = state.pages.find(p => p.id === pageId);
+    if (!page) return false;
+    ensurePageMetadata(page);
+    page.background = structuredClone(state.copiedPageStyle.background);
+    page.typography = structuredClone(state.copiedPageStyle.typography);
+    page.maxWidth = state.copiedPageStyle.maxWidth;
+    page.padding = state.copiedPageStyle.padding;
+    page.overflowX = state.copiedPageStyle.overflowX;
+    page.smoothScroll = state.copiedPageStyle.smoothScroll;
+    notify("page-paste-style");
+    return true;
+  }
+
   function saveSelectedAsComponent() {
     if (state.selectedIds.length !== 1) return null;
     const l = findLayerById(state.selectedIds[0]);
@@ -1486,6 +1618,7 @@ export function createStudioState(initialProject = null, onChange = null) {
     jumpHistory,
     loadProject,
     addHtmlElementAcorn,
+    addAcornInsideContainer,
     convertAcornToEditableContainer,
     addBlankContainerAcorn,
     addUploadedOrPastedImage,
@@ -1516,6 +1649,9 @@ export function createStudioState(initialProject = null, onChange = null) {
     duplicatePageAcorn,
     renamePageAcorn,
     deletePageAcorn,
+    setHomePageAcorn,
+    copyPageStyle,
+    pastePageStyle,
     applyPageTemplate,
     saveSelectedAsComponent,
     insertComponent,

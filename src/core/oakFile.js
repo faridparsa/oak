@@ -1,6 +1,7 @@
 import { DEFAULT_RULER_ENABLED, DEFAULT_VIEWPORT, OAK_SCHEMA_VERSION, VP_ORDER } from "./constants.js";
 import {
   enforceLeafSizesInTree,
+  ensurePageMetadata,
   ensureProjectNavigation,
   getPageAcorns,
   linkAcornTree,
@@ -41,13 +42,9 @@ export function normalizeOakProject(project) {
   };
   clean.components = Array.isArray(clean.components) ? clean.components : [];
 
-  // Ensure every PAGE has all 4 VIEW Acorns and SEO metadata before linking
+  // Ensure every PAGE has all 4 VIEW Acorns and expanded metadata before linking
   for (const page of getPageAcorns(clean.root)) {
-    page.seo = {
-      title: page.seo?.title ?? page.name ?? "Page",
-      description: page.seo?.description ?? "",
-      ogImage: page.seo?.ogImage ?? ""
-    };
+    ensurePageMetadata(page);
     page.children = Array.isArray(page.children) ? page.children : [];
     const existingKeys = new Set(page.children.map(v => v.viewKey));
     VP_ORDER.forEach((vk, idx) => {

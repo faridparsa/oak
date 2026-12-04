@@ -319,47 +319,188 @@ export function buildPreviewTabHtml(project, startPageId = null) {
 
       if (node.type === "group") {
         el.style.containerType = "inline-size";
-        const layout = node.layout || { mode: "freeform", padding: 12, gap: 12, alignItems: "stretch", justifyContent: "flex-start", gridCols: 2 };
-        const isFlowContainer = layout.mode && layout.mode !== "freeform" && !(node.children && node.children.length === 1 && node.children[0].type !== "group");
-        if (isFlowContainer) {
-          if (layout.mode === "masonry") {
-            el.style.columnCount = String(pageW <= 640 ? 1 : (layout.gridCols || 2));
-            el.style.columnGap = (layout.gap ?? 12) + "px";
-            el.style.padding = (layout.padding ?? 12) + "px";
-          } else if (layout.mode === "grid") {
-            el.style.display = "grid";
-            el.style.gridTemplateColumns = "repeat(" + (pageW <= 640 ? 1 : (layout.gridCols || 2)) + ", minmax(0, 1fr))";
-            el.style.padding = (layout.padding ?? 12) + "px";
-            el.style.gap = (layout.gap ?? 12) + "px";
-            el.style.alignItems = layout.alignItems || "stretch";
-          } else {
-            el.style.display = "flex";
-            el.style.flexDirection = layout.mode === "flex-col" ? "column" : "row";
-            if (layout.mode === "flex-row") el.style.flexWrap = "wrap";
-            el.style.padding = (layout.padding ?? 12) + "px";
-            el.style.gap = (layout.gap ?? 12) + "px";
-            el.style.alignItems = layout.alignItems || "stretch";
-            el.style.justifyContent = layout.justifyContent || "flex-start";
-          }
+        if (node.backgroundImage) {
+          el.style.backgroundImage = "url('" + node.backgroundImage + "')";
+          el.style.backgroundSize = node.backgroundSize || "cover";
+          el.style.backgroundPosition = node.backgroundPosition || "50% 50%";
+          el.style.backgroundRepeat = "no-repeat";
         }
-        const bw = node.width || 320;
-        const bh = node.height || 180;
-        const sx = box.width / bw;
-        const sy = box.height / bh;
-        (node.children || []).filter(c => c.visible !== false).sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0)).forEach(c => {
-          const cx = Math.round((c.x || 0) * sx);
-          const cy = Math.round((c.y || 0) * sy);
-          const cw = Math.round((c.width || 120) * sx);
-          const ch = Math.round((c.height || 32) * sy);
-          const child = buildNode(c, { x: cx, y: cy, width: Math.max(12, cw), height: Math.max(4, ch) }, sx, pageW, isFlowContainer, layout.mode);
-          if (child) el.appendChild(child);
-        });
-        if (isFormContainer && !node.formAction) {
-          el.onsubmit = (ev) => {
-            ev.preventDefault();
-            if (el.checkValidity && !el.checkValidity()) { el.reportValidity(); return; }
-            showToast(node.formSuccessMsg || "Thank you! Submission received.");
+        const visKids = (node.children || []).filter(c => c.visible !== false).sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+        const getChildEl = (c) => (c.children && c.children.length === 1 && c.children[0].type !== "group") ? c.children[0] : c;
+
+        if (node.widgetRole === "nav" && !(visKids.length === 1 && getChildEl(visKids[0]).type !== "group")) {
+          const menus = DATA.navigation?.menus || [];
+          const menu = menus.find(m => m.id === (node.menuId || DATA.navigation?.activeMenuId)) || menus[0] || {};
+          if (menu.sticky) document.documentElement.classList.add("oak-has-sticky");
+          el.style.background = node.fill || "var(--oak-bg)";
+          el.style.border = (node.borderWidth || 1) + "px solid " + (node.borderColor || "var(--oak-border)");
+          el.style.borderRadius = (node.radius ?? 8) + "px";
+          el.style.display = "flex";
+          el.style.flexDirection = menu.orientation === "vertical" ? "column" : "row";
+          el.style.alignItems = menu.orientation === "vertical" ? "stretch" : "center";
+          el.style.justifyContent = menu.orientation === "vertical" ? "flex-start" : "space-between";
+          el.style.padding = menu.orientation === "vertical" ? "14px 12px" : "0 16px";
+          el.style.gap = "12px";
+          visKids.forEach(c => {
+            const chEl = buildNode(c, { x: 0, y: 0, width: c.width || 100, height: c.height || 32 }, 1, pageW, true, "flex-row");
+            if (chEl) {
+              if (c.linkTo && c.linkTo === currentPageId) {
+                chEl.classList.add("oak-nav-link", "is-active");
+                chEl.setAttribute("aria-current", "page");
+              }
+              el.appendChild(chEl);
+            }
+          });
+          if (menu.includeThemeToggle && !visKids.some(c => getChildEl(c).type === "themetoggle")) {
+            const tbtn = document.createElement("button");
+            tbtn.type = "button";
+            tbtn.className = "oak-theme-toggle";
+            tbtn.textContent = document.documentElement.classList.contains("oak-dark") ? "☀ Light Mode" : "☾ Dark Mode";
+            tbtn.style.cssText = "border:1px solid var(--oak-border);background:var(--oak-surface);color:var(--oak-fg);border-radius:999px;padding:6px 11px;font-size:11.5px;font-weight:600;cursor:pointer;min-height:36px;";
+            tbtn.onclick = () => {
+              const dark = document.documentElement.classList.toggle("oak-dark");
+              tbtn.textContent = dark ? "☀ Light Mode" : "☾ Dark Mode";
+            };
+            el.appendChild(tbtn);
+          }
+        } else if (node.widgetRole === "accordion" && !(visKids.length === 1 && getChildEl(visKids[0]).type !== "group")) {
+          el.classList.add("oak-accordion");
+          el.style.background = node.fill || "var(--oak-bg)";
+          el.style.border = (node.borderWidth || 1) + "px solid " + (node.borderColor || "var(--oak-border)");
+          el.style.borderRadius = (node.radius ?? 8) + "px";
+          el.style.padding = "8px 12px";
+          el.style.overflow = "auto";
+          for (let i = 0; i < visKids.length; i += 2) {
+            const tChild = getChildEl(visKids[i]);
+            const bChild = visKids[i + 1] ? getChildEl(visKids[i + 1]) : null;
+            const det = document.createElement("details");
+            det.className = "oak-acc-item";
+            det.style.cssText = "border-bottom:1px solid var(--oak-border);padding:6px 0;";
+            det.innerHTML = '<summary style="cursor:pointer;font-weight:600;font-size:13px;">' + escapeHtml(tChild.text || visKids[i].name) + '</summary><p style="margin:6px 0 0;font-size:12px;opacity:0.85;">' + escapeHtml(bChild ? (bChild.text || "") : "") + '</p>';
+            el.appendChild(det);
+          }
+        } else if (node.widgetRole === "beforeafter" && visKids.length >= 2) {
+          const bImg = getChildEl(visKids[0]);
+          const aImg = getChildEl(visKids[1]);
+          const bLbl = visKids[2] ? getChildEl(visKids[2]) : null;
+          const aLbl = visKids[3] ? getChildEl(visKids[3]) : null;
+          el.classList.add("oak-beforeafter");
+          el.style.borderRadius = (node.radius ?? 8) + "px";
+          el.style.overflow = "hidden";
+          el.style.border = "1px solid var(--oak-border)";
+          el.innerHTML = '<div style="position:relative;width:100%;height:100%;">' +
+            '<div style="position:absolute;inset:0;background:url(\\'' + escapeHtml(aImg.src || "") + '\\') center/cover no-repeat;"></div>' +
+            '<div class="oak-ba-clip" style="position:absolute;inset:0 50% 0 0;background:url(\\'' + escapeHtml(bImg.src || "") + '\\') center/cover no-repeat;border-right:2px solid #fff;"></div>' +
+            '<input type="range" min="0" max="100" value="50" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0;" />' +
+            '<span style="position:absolute;left:8px;top:8px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;padding:2px 6px;border-radius:4px;pointer-events:none;">' + escapeHtml(bLbl?.text || "Before") + '</span>' +
+            '<span style="position:absolute;right:8px;top:8px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;padding:2px 6px;border-radius:4px;pointer-events:none;">' + escapeHtml(aLbl?.text || "After") + '</span>' +
+            '</div>';
+          const rng = el.querySelector("input[type=range]");
+          const clip = el.querySelector(".oak-ba-clip");
+          rng.oninput = () => { clip.style.inset = "0 " + (100 - Number(rng.value)) + "% 0 0"; };
+        } else if (node.widgetRole === "carousel" && visKids.length >= 2) {
+          const imgs = visKids.filter(c => getChildEl(c).type === "image");
+          const titles = visKids.filter(c => getChildEl(c).type === "heading");
+          const caps = visKids.filter(c => getChildEl(c).type === "text");
+          const slides = (imgs.length ? imgs : [visKids[0]]).map((im, idx) => ({
+            src: getChildEl(im).src || "",
+            title: titles[idx] ? getChildEl(titles[idx]).text : im.name,
+            caption: caps[idx] ? getChildEl(caps[idx]).text : ""
+          }));
+          let cur = 0;
+          el.classList.add("oak-carousel");
+          el.style.borderRadius = (node.radius ?? 10) + "px";
+          el.style.overflow = "hidden";
+          el.style.background = node.fill || "#18181b";
+          el.style.color = "#ffffff";
+          const renderSlide = () => {
+            const s = slides[cur];
+            el.innerHTML = '<div style="width:100%;height:100%;background:url(\\'' + escapeHtml(s.src || "") + '\\') center/cover no-repeat;position:relative;display:flex;align-items:flex-end;">' +
+              '<div style="width:100%;background:linear-gradient(transparent,rgba(0,0,0,0.75));padding:12px;"><strong>' + escapeHtml(s.title || "") + '</strong><div style="font-size:11.5px;opacity:0.85;">' + escapeHtml(s.caption || "") + '</div></div>' +
+              '<button type="button" class="c-prev" style="position:absolute;left:8px;top:50%;transform:translateY(-50%);background:rgba(0,0,0,0.55);color:#fff;border:none;border-radius:50%;width:32px;height:32px;cursor:pointer;">‹</button>' +
+              '<button type="button" class="c-next" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:rgba(0,0,0,0.55);color:#fff;border:none;border-radius:50%;width:32px;height:32px;cursor:pointer;">›</button>' +
+              '</div>';
+            el.querySelector(".c-prev").onclick = (ev) => { ev.stopPropagation(); cur = (cur - 1 + slides.length) % slides.length; renderSlide(); };
+            el.querySelector(".c-next").onclick = (ev) => { ev.stopPropagation(); cur = (cur + 1) % slides.length; renderSlide(); };
           };
+          renderSlide();
+        } else if (node.widgetRole === "product" && visKids.length >= 2) {
+          const meta = node.widgetMeta || {};
+          const imgCh = visKids.find(c => getChildEl(c).type === "image");
+          const titleCh = visKids.find(c => getChildEl(c).type === "heading");
+          const priceCh = visKids.find(c => getChildEl(c).type === "text");
+          const btnCh = visKids.find(c => getChildEl(c).type === "button");
+          const pTitle = (titleCh ? getChildEl(titleCh).text : meta.title) || "Product";
+          const pPrice = priceCh ? parseFloat(String(getChildEl(priceCh).text || meta.price || 0).replace(/[^0-9.]/g, "")) : Number(meta.price ?? 48);
+          const pCurr = meta.currency || "$";
+          const variants = Array.isArray(meta.variants) ? meta.variants : [];
+          el.classList.add("oak-product");
+          el.style.background = node.fill || "var(--oak-bg)";
+          el.style.border = "1px solid var(--oak-border)";
+          el.style.borderRadius = (node.radius ?? 10) + "px";
+          el.style.overflow = "hidden";
+          el.style.display = "flex";
+          el.style.flexDirection = "column";
+          el.innerHTML = '<div style="flex:1;min-height:110px;background:url(\\'' + escapeHtml(imgCh ? getChildEl(imgCh).src : "") + '\\') center/cover no-repeat;"></div>' +
+            '<div style="padding:10px;display:flex;flex-direction:column;gap:6px;">' +
+            '<div style="display:flex;justify-content:space-between;font-weight:700;font-size:13px;"><span>' + escapeHtml(pTitle) + '</span><span>' + escapeHtml(pCurr) + (Number.isFinite(pPrice) ? pPrice : 0) + '</span></div>' +
+            (variants.length ? '<select class="p-var" style="padding:4px 6px;border:1px solid var(--oak-border);border-radius:4px;font-size:11.5px;">' + variants.map(v => '<option>' + escapeHtml(v) + '</option>').join("") + '</select>' : '') +
+            '<button type="button" class="p-add" style="background:#2563eb;color:#fff;border:none;padding:7px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;">' + escapeHtml(btnCh ? getChildEl(btnCh).text : "Add to Bag") + '</button>' +
+            '</div>';
+          el.querySelector(".p-add").onclick = (ev) => {
+            ev.stopPropagation();
+            const vSel = el.querySelector(".p-var");
+            const variant = vSel ? vSel.value : "";
+            const existing = bagItems.find(b => b.title === pTitle && b.variant === variant);
+            if (existing) existing.qty += 1;
+            else bagItems.push({ title: pTitle, price: Number.isFinite(pPrice) ? pPrice : 0, currency: pCurr, variant, checkoutUrl: meta.checkoutUrl || "", qty: 1 });
+            renderBagDrawer();
+            document.getElementById("oak-drawer-backdrop").classList.add("open");
+            document.getElementById("oak-bag-drawer").classList.add("open");
+          };
+        } else {
+          const layout = node.layout || { mode: "freeform", padding: 12, gap: 12, alignItems: "stretch", justifyContent: "flex-start", gridCols: 2 };
+          const isFlowContainer = layout.mode && layout.mode !== "freeform" && !(node.children && node.children.length === 1 && node.children[0].type !== "group");
+          if (isFlowContainer) {
+            if (layout.mode === "masonry") {
+              el.style.columnCount = String(pageW <= 640 ? 1 : (layout.gridCols || 2));
+              el.style.columnGap = (layout.gap ?? 12) + "px";
+              el.style.padding = (layout.padding ?? 12) + "px";
+            } else if (layout.mode === "grid") {
+              el.style.display = "grid";
+              el.style.gridTemplateColumns = "repeat(" + (pageW <= 640 ? 1 : (layout.gridCols || 2)) + ", minmax(0, 1fr))";
+              el.style.padding = (layout.padding ?? 12) + "px";
+              el.style.gap = (layout.gap ?? 12) + "px";
+              el.style.alignItems = layout.alignItems || "stretch";
+            } else {
+              el.style.display = "flex";
+              el.style.flexDirection = layout.mode === "flex-col" ? "column" : "row";
+              if (layout.mode === "flex-row") el.style.flexWrap = "wrap";
+              el.style.padding = (layout.padding ?? 12) + "px";
+              el.style.gap = (layout.gap ?? 12) + "px";
+              el.style.alignItems = layout.alignItems || "stretch";
+              el.style.justifyContent = layout.justifyContent || "flex-start";
+            }
+          }
+          const bw = node.width || 320;
+          const bh = node.height || 180;
+          const sx = box.width / bw;
+          const sy = box.height / bh;
+          visKids.forEach(c => {
+            const cx = Math.round((c.x || 0) * sx);
+            const cy = Math.round((c.y || 0) * sy);
+            const cw = Math.round((c.width || 120) * sx);
+            const ch = Math.round((c.height || 32) * sy);
+            const child = buildNode(c, { x: cx, y: cy, width: Math.max(12, cw), height: Math.max(4, ch) }, sx, pageW, isFlowContainer, layout.mode);
+            if (child) el.appendChild(child);
+          });
+          if (isFormContainer && !node.formAction) {
+            el.onsubmit = (ev) => {
+              ev.preventDefault();
+              if (el.checkValidity && !el.checkValidity()) { el.reportValidity(); return; }
+              showToast(node.formSuccessMsg || "Thank you! Submission received.");
+            };
+          }
         }
       } else if (node.type === "nav") {
         buildNavNode(el, node, pageW);
@@ -607,6 +748,13 @@ export function buildPreviewTabHtml(project, startPageId = null) {
       lightboxItems = [];
       document.documentElement.classList.remove("oak-has-sticky");
       document.title = (page.seo?.title || page.name) + " — oak Preview";
+      if (page.smoothScroll !== false) document.documentElement.style.scrollBehavior = "smooth";
+      else document.documentElement.style.scrollBehavior = "";
+      if (page.seo?.favicon) {
+        let fav = document.querySelector('link[rel="icon"]');
+        if (!fav) { fav = document.createElement("link"); fav.rel = "icon"; document.head.appendChild(fav); }
+        fav.href = page.seo.favicon;
+      }
       const pills = document.getElementById("pv-pills");
       pills.innerHTML = "";
       DATA.pages.forEach(p => {
@@ -617,6 +765,31 @@ export function buildPreviewTabHtml(project, startPageId = null) {
         pills.appendChild(b);
       });
       const stage = document.getElementById("pv-stage");
+      const bg = page.background || {};
+      const typ = page.typography || {};
+      stage.style.backgroundColor = bg.color || "var(--oak-bg)";
+      const bgLayers = [];
+      if (bg.overlayOpacity && Number(bg.overlayOpacity) > 0) {
+        const oc = bg.overlayColor || "#000000";
+        const r = parseInt(oc.slice(1, 3) || "0", 16);
+        const g = parseInt(oc.slice(3, 5) || "0", 16);
+        const b = parseInt(oc.slice(5, 7) || "0", 16);
+        bgLayers.push("linear-gradient(rgba(" + r + "," + g + "," + b + "," + bg.overlayOpacity + "), rgba(" + r + "," + g + "," + b + "," + bg.overlayOpacity + "))");
+      }
+      if (bg.gradientEnabled) {
+        bgLayers.push("linear-gradient(" + (bg.gradientDir || "135deg") + ", " + (bg.gradientStart || "#f8fafc") + ", " + (bg.gradientEnd || "#e0e7ff") + ")");
+      }
+      if (bg.image) bgLayers.push("url('" + bg.image + "')");
+      stage.style.backgroundImage = bgLayers.join(", ") || "none";
+      stage.style.backgroundSize = bg.size || "cover";
+      stage.style.backgroundPosition = bg.position || "50% 50%";
+      stage.style.backgroundRepeat = bg.repeat || "no-repeat";
+      stage.style.maxWidth = page.maxWidth || "1440px";
+      stage.style.marginInline = "auto";
+      stage.style.padding = (page.padding || 0) + "px";
+      stage.style.overflowX = page.overflowX || "hidden";
+      stage.style.fontFamily = typ.fontFamily || "";
+      stage.style.color = typ.color || "var(--oak-fg)";
       const pageW = stage.clientWidth || document.documentElement.clientWidth || window.innerWidth;
       document.getElementById("pv-url").textContent = "my-site.oak.app/" + page.name.toLowerCase().replace(/\\s+/g, "-") + " · 100% (" + pageW + "px)";
       stage.innerHTML = "";

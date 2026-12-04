@@ -11,7 +11,12 @@ import {
   UNIT_MODES,
   VIEWPORTS
 } from "../core/constants.js";
-import { getLeafHtmlChild, syncAutoMenusWithPages } from "../core/schema.js";
+import {
+  ensurePageMetadata,
+  getLeafHtmlChild,
+  syncAutoMenusWithPages
+} from "../core/schema.js";
+import { openImageEditorModal } from "./imageEditorModal.js";
 import { escapeHtml } from "./renderElement.js";
 
 const SVG = {
@@ -32,6 +37,60 @@ function parseObjectPosition(posStr) {
   const x = parseInt(parts[0], 10);
   const y = parseInt(parts[1], 10);
   return { x: Number.isFinite(x) ? x : 50, y: Number.isFinite(y) ? y : 50 };
+}
+
+/**
+ * Reusable image control with Link / URL input, Upload / Replace button, and Edit Image modal button.
+ */
+function renderImageField({ id, label, value = "", placeholder = "https://... or data URI" }) {
+  return `
+    <div class="prop-field img-field-wrap" style="grid-column:span 2;">
+      <label>${escapeHtml(label)}</label>
+      <input id="${id}-url" value="${escapeHtml(value || "")}" placeholder="${escapeHtml(placeholder)}">
+      <div class="img-field-actions">
+        <button type="button" class="btn" id="${id}-upload" style="flex:1;padding:3px 6px;font-size:10.5px;">Upload / Replace</button>
+        <button type="button" class="btn primary" id="${id}-edit" style="flex:1;padding:3px 6px;font-size:10.5px;">Edit Image</button>
+      </div>
+      <input type="file" id="${id}-file" accept="image/*" style="display:none">
+    </div>`;
+}
+
+function bindImageField(rootEl, id, title, onSave, opts = {}) {
+  const urlInp = rootEl.querySelector(`#${id}-url`);
+  const fileInp = rootEl.querySelector(`#${id}-file`);
+  const upBtn = rootEl.querySelector(`#${id}-upload`);
+  const editBtn = rootEl.querySelector(`#${id}-edit`);
+  if (!urlInp) return;
+
+  urlInp.oninput = (e) => onSave(e.target.value, undefined, true);
+  if (upBtn && fileInp) {
+    upBtn.onclick = () => fileInp.click();
+    fileInp.onchange = (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        urlInp.value = reader.result;
+        onSave(reader.result, undefined, false);
+      };
+      reader.readAsDataURL(f);
+      e.target.value = "";
+    };
+  }
+  if (editBtn) {
+    editBtn.onclick = () => {
+      openImageEditorModal({
+        src: urlInp.value,
+        title,
+        radius: opts.radius ?? 0,
+        boxShadow: opts.boxShadow ?? "none",
+        onApply: (editedDataUri, effects) => {
+          urlInp.value = editedDataUri;
+          onSave(editedDataUri, effects, false);
+        }
+      });
+    };
+  }
 }
 
 /**
@@ -56,40 +115,162 @@ export function renderInspector(studio, layer, onRender) {
     const pg = studio.getCurrentPageAcorn();
     if (sc && sc.type === "view" && pg) {
       const vw = VIEWPORTS[state.currentViewport].width;
-      pg.seo = pg.seo || { title: pg.name, description: "", ogImage: "" };
+      ensurePageMetadata(pg);
+      const bg = pg.background;
+      const typ = pg.typography;
+      const seo = pg.seo;
+      const bgPos = parseObjectPosition(bg.position);
+      const isHome = state.pages[0]?.id === pg.id;
+
       box.innerHTML = `
         <div class="panel-header"><h3>Page Acorn: ${escapeHtml(pg.name)} (${escapeHtml(sc.name)})</h3></div>
-        <div class="prop-grid">
-          <div class="prop-field" style="grid-column:span 2;"><label>Page Name</label><input id="insp-page-name" value="${escapeHtml(pg.name)}"></div>
-          <div class="prop-field"><label>Width (VIEW)</label><input type="number" value="${vw}" disabled title="Page width follows VIEW"></div>
-          <div class="prop-field"><label>Height (Vertical)</label><input id="insp-view-height" type="number" min="240" value="${sc.height || DEFAULT_VIEW_HEIGHT}"></div>
-        </div>
+
         <details class="insp-section" open>
-          <summary>Page SEO &amp; Sharing</summary>
+          <summary>Layout &amp; Structure</summary>
           <div class="prop-grid">
-            <div class="prop-field" style="grid-column:span 2;"><label>SEO Title</label><input id="insp-seo-title" value="${escapeHtml(pg.seo.title || pg.name)}"></div>
-            <div class="prop-field" style="grid-column:span 2;"><label>Meta Description</label><textarea id="insp-seo-desc" rows="2" placeholder="Describe this page...">${escapeHtml(pg.seo.description || "")}</textarea></div>
-            <div class="prop-field" style="grid-column:span 2;"><label>OG Image URL</label><input id="insp-seo-og" value="${escapeHtml(pg.seo.ogImage || "")}" placeholder="https://..."></div>
+            <div class="prop-field" style="grid-column:span 2;"><label>Page Name</label><input id="insp-page-name" value="${escapeHtml(pg.name)}"></div>
+            <div class="prop-field" style="grid-column:span 2;"><label>Slug / Export Filename</label><input id="insp-page-slug" value="${escapeHtml(pg.slug || "")}" placeholder="Auto from page name"></div>
+            <div class="prop-field"><label>Width (VIEW)</label><input type="number" value="${vw}" disabled title="Page width follows VIEW"></div>
+            <div class="prop-field"><label>Height (Vertical)</label><input id="insp-view-height" type="number" min="240" value="${sc.height || DEFAULT_VIEW_HEIGHT}"></div>
+            <div class="prop-field">
+              <label>Max Content Width</label>
+              <select id="insp-page-maxw">
+                ${["960px", "1200px", "1440px", "100%"].map(w => `<option value="${w}" ${pg.maxWidth === w ? "selected" : ""}>${w}</option>`).join("")}
+              </select>
+            </div>
+            <div class="prop-field"><label>Page Padding (px)</label><input id="insp-page-pad" type="number" min="0" max="128" value="${pg.padding || 0}"></div>
+            <div class="prop-field">
+              <label>Overflow X</label>
+              <select id="insp-page-ovx">
+                <option value="hidden" ${pg.overflowX === "hidden" ? "selected" : ""}>Hidden</option>
+                <option value="visible" ${pg.overflowX === "visible" ? "selected" : ""}>Visible</option>
+              </select>
+            </div>
+            <label class="prop-check" style="margin-top:14px;"><input type="checkbox" id="insp-page-smooth" ${pg.smoothScroll ? "checked" : ""}> Smooth Scroll</label>
           </div>
         </details>
-        <div style="display:flex;gap:6px;margin-bottom:8px;">
-          <button class="btn" id="insp-dup-page" style="flex:1;">Duplicate Page</button>
-          <button class="btn" id="insp-del-page" style="flex:1;color:#f87171;">Delete Page</button>
+
+        <details class="insp-section" open>
+          <summary>Background &amp; Surface</summary>
+          <div class="prop-grid">
+            <div class="prop-field"><label>Bg Color</label><input id="insp-pg-bgcol" type="color" value="${bg.color || "#ffffff"}"></div>
+            <label class="prop-check" style="margin-top:14px;"><input type="checkbox" id="insp-pg-grad-on" ${bg.gradientEnabled ? "checked" : ""}> Gradient Fill</label>
+            <div class="prop-field"><label>Grad Start</label><input id="insp-pg-grad-start" type="color" value="${bg.gradientStart || "#f8fafc"}"></div>
+            <div class="prop-field"><label>Grad End</label><input id="insp-pg-grad-end" type="color" value="${bg.gradientEnd || "#e0e7ff"}"></div>
+            <div class="prop-field" style="grid-column:span 2;">
+              <label>Gradient Direction</label>
+              <select id="insp-pg-grad-dir">
+                ${["135deg", "180deg", "90deg", "45deg", "0deg"].map(d => `<option value="${d}" ${bg.gradientDir === d ? "selected" : ""}>${d}</option>`).join("")}
+              </select>
+            </div>
+            ${renderImageField({ id: "insp-pg-bg-img", label: "Background Image", value: bg.image })}
+            <div class="prop-field">
+              <label>Bg Size</label>
+              <select id="insp-pg-bg-size">
+                ${["cover", "contain", "auto"].map(s => `<option value="${s}" ${bg.size === s ? "selected" : ""}>${s}</option>`).join("")}
+              </select>
+            </div>
+            <div class="prop-field">
+              <label>Bg Repeat</label>
+              <select id="insp-pg-bg-rep">
+                ${["no-repeat", "repeat", "repeat-x", "repeat-y"].map(r => `<option value="${r}" ${bg.repeat === r ? "selected" : ""}>${r}</option>`).join("")}
+              </select>
+            </div>
+            <div class="prop-field"><label>Focal X (${bgPos.x}%)</label><input id="insp-pg-bg-fx" type="range" min="0" max="100" value="${bgPos.x}"></div>
+            <div class="prop-field"><label>Focal Y (${bgPos.y}%)</label><input id="insp-pg-bg-fy" type="range" min="0" max="100" value="${bgPos.y}"></div>
+            <div class="prop-field"><label>Overlay Color</label><input id="insp-pg-ov-col" type="color" value="${bg.overlayColor || "#000000"}"></div>
+            <div class="prop-field"><label>Overlay (${Math.round((bg.overlayOpacity || 0) * 100)}%)</label><input id="insp-pg-ov-op" type="range" min="0" max="0.9" step="0.05" value="${bg.overlayOpacity || 0}"></div>
+          </div>
+        </details>
+
+        <details class="insp-section" open>
+          <summary>Typography Defaults</summary>
+          <div class="prop-grid">
+            <div class="prop-field">
+              <label>Font Family</label>
+              <select id="insp-pg-ff">
+                <option value="" ${!typ.fontFamily ? "selected" : ""}>System Sans</option>
+                <option value="Inter, sans-serif" ${typ.fontFamily === "Inter, sans-serif" ? "selected" : ""}>Inter</option>
+                <option value="Georgia, serif" ${typ.fontFamily === "Georgia, serif" ? "selected" : ""}>Georgia Serif</option>
+                <option value="ui-monospace, Menlo, monospace" ${typ.fontFamily === "ui-monospace, Menlo, monospace" ? "selected" : ""}>Monospace</option>
+              </select>
+            </div>
+            <div class="prop-field"><label>Base Size (px)</label><input id="insp-pg-fs" type="number" min="12" max="28" value="${typ.fontSize || 16}"></div>
+            <div class="prop-field"><label>Text Color</label><input id="insp-pg-txt" type="color" value="${typ.color || "#18181b"}"></div>
+            <div class="prop-field"><label>Heading Color</label><input id="insp-pg-hd" type="color" value="${typ.headingColor || "#09090b"}"></div>
+            <div class="prop-field" style="grid-column:span 2;"><label>Link Color</label><input id="insp-pg-lnk" type="color" value="${typ.linkColor || "#2563eb"}"></div>
+          </div>
+        </details>
+
+        <details class="insp-section" open>
+          <summary>SEO, Favicon &amp; Meta</summary>
+          <div class="prop-grid">
+            <div class="prop-field" style="grid-column:span 2;"><label>SEO Title</label><input id="insp-seo-title" value="${escapeHtml(seo.title || pg.name)}"></div>
+            <div class="prop-field" style="grid-column:span 2;"><label>Meta Description</label><textarea id="insp-seo-desc" rows="2" placeholder="Describe this page...">${escapeHtml(seo.description || "")}</textarea></div>
+            ${renderImageField({ id: "insp-seo-og", label: "OG Share Image", value: seo.ogImage })}
+            ${renderImageField({ id: "insp-seo-fav", label: "Favicon", value: seo.favicon })}
+            <div class="prop-field"><label>Language</label><input id="insp-seo-lang" value="${escapeHtml(seo.lang || "en")}" placeholder="en"></div>
+            <label class="prop-check" style="margin-top:14px;"><input type="checkbox" id="insp-seo-noindex" ${seo.noindex ? "checked" : ""}> noindex</label>
+          </div>
+        </details>
+
+        <div style="display:flex;gap:6px;margin-bottom:6px;">
+          <button class="btn" id="insp-set-home" style="flex:1;" ${isHome ? "disabled" : ""}>${isHome ? "Home Page" : "Set as Home"}</button>
+          <button class="btn" id="insp-dup-page" style="flex:1;">Duplicate</button>
+          <button class="btn" id="insp-del-page" style="flex:1;color:#f87171;" ${state.pages.length <= 1 ? "disabled" : ""}>Delete</button>
         </div>
-        <p style="color:var(--text-dim);margin:0;font-size:11px;">Each PAGE Acorn holds 4 VIEW Acorns (Mobile, Normal, Wide, Extra Wide) and can be resized vertically.</p>
       `;
-      box.querySelector("#insp-page-name").oninput = (e) => {
-        studio.renamePageAcorn(pg.id, e.target.value);
-        onRender({ skipInspector: true });
-      };
-      box.querySelector("#insp-view-height").oninput = (e) => {
-        sc.height = Math.max(240, Number(e.target.value) || DEFAULT_VIEW_HEIGHT);
-        studio.notify("view-height");
-        onRender({ skipInspector: true });
-      };
-      box.querySelector("#insp-seo-title").oninput = (e) => { pg.seo.title = e.target.value; studio.notify("seo"); };
-      box.querySelector("#insp-seo-desc").oninput = (e) => { pg.seo.description = e.target.value; studio.notify("seo"); };
-      box.querySelector("#insp-seo-og").oninput = (e) => { pg.seo.ogImage = e.target.value; studio.notify("seo"); };
+
+      box.querySelector("#insp-page-name").oninput = (e) => { studio.renamePageAcorn(pg.id, e.target.value); onRender({ skipInspector: true }); };
+      box.querySelector("#insp-page-slug").oninput = (e) => { pg.slug = e.target.value.trim(); studio.notify("page-slug"); };
+      box.querySelector("#insp-view-height").oninput = (e) => { sc.height = Math.max(240, Number(e.target.value) || DEFAULT_VIEW_HEIGHT); studio.notify("view-height"); onRender({ skipInspector: true }); };
+      box.querySelector("#insp-page-maxw").onchange = (e) => { pg.maxWidth = e.target.value; studio.notify("page-layout"); };
+      box.querySelector("#insp-page-pad").oninput = (e) => { pg.padding = Math.max(0, Number(e.target.value) || 0); studio.notify("page-layout"); };
+      box.querySelector("#insp-page-ovx").onchange = (e) => { pg.overflowX = e.target.value; studio.notify("page-layout"); };
+      box.querySelector("#insp-page-smooth").onchange = (e) => { pg.smoothScroll = Boolean(e.target.checked); studio.notify("page-layout"); };
+
+      box.querySelector("#insp-pg-bgcol").oninput = (e) => { bg.color = e.target.value; studio.notify("page-bg"); onRender({ skipInspector: true }); };
+      box.querySelector("#insp-pg-grad-on").onchange = (e) => { bg.gradientEnabled = Boolean(e.target.checked); studio.notify("page-bg"); onRender({ skipInspector: true }); };
+      box.querySelector("#insp-pg-grad-start").oninput = (e) => { bg.gradientStart = e.target.value; studio.notify("page-bg"); onRender({ skipInspector: true }); };
+      box.querySelector("#insp-pg-grad-end").oninput = (e) => { bg.gradientEnd = e.target.value; studio.notify("page-bg"); onRender({ skipInspector: true }); };
+      box.querySelector("#insp-pg-grad-dir").onchange = (e) => { bg.gradientDir = e.target.value; studio.notify("page-bg"); onRender({ skipInspector: true }); };
+      bindImageField(box, "insp-pg-bg-img", `${pg.name} Background`, (val, _, skipSelf) => {
+        bg.image = val;
+        studio.notify("page-bg");
+        onRender({ skipInspector: skipSelf });
+      });
+      box.querySelector("#insp-pg-bg-size").onchange = (e) => { bg.size = e.target.value; studio.notify("page-bg"); onRender({ skipInspector: true }); };
+      box.querySelector("#insp-pg-bg-rep").onchange = (e) => { bg.repeat = e.target.value; studio.notify("page-bg"); onRender({ skipInspector: true }); };
+      const pfx = box.querySelector("#insp-pg-bg-fx");
+      const pfy = box.querySelector("#insp-pg-bg-fy");
+      const syncPgPos = () => { bg.position = `${pfx.value}% ${pfy.value}%`; studio.notify("page-bg"); onRender({ skipInspector: true }); };
+      pfx.oninput = syncPgPos;
+      pfy.oninput = syncPgPos;
+      box.querySelector("#insp-pg-ov-col").oninput = (e) => { bg.overlayColor = e.target.value; studio.notify("page-bg"); onRender({ skipInspector: true }); };
+      box.querySelector("#insp-pg-ov-op").oninput = (e) => { bg.overlayOpacity = Number(e.target.value); studio.notify("page-bg"); onRender({ skipInspector: true }); };
+
+      box.querySelector("#insp-pg-ff").onchange = (e) => { typ.fontFamily = e.target.value; studio.notify("page-typ"); onRender({ skipInspector: true }); };
+      box.querySelector("#insp-pg-fs").oninput = (e) => { typ.fontSize = Math.max(12, Number(e.target.value) || 16); studio.notify("page-typ"); };
+      box.querySelector("#insp-pg-txt").oninput = (e) => { typ.color = e.target.value; studio.notify("page-typ"); onRender({ skipInspector: true }); };
+      box.querySelector("#insp-pg-hd").oninput = (e) => { typ.headingColor = e.target.value; studio.notify("page-typ"); };
+      box.querySelector("#insp-pg-lnk").oninput = (e) => { typ.linkColor = e.target.value; studio.notify("page-typ"); };
+
+      box.querySelector("#insp-seo-title").oninput = (e) => { seo.title = e.target.value; studio.notify("seo"); };
+      box.querySelector("#insp-seo-desc").oninput = (e) => { seo.description = e.target.value; studio.notify("seo"); };
+      bindImageField(box, "insp-seo-og", `${pg.name} OG Image`, (val, _, skipSelf) => {
+        seo.ogImage = val;
+        studio.notify("seo");
+        if (!skipSelf) renderInspector(studio, null, onRender);
+      });
+      bindImageField(box, "insp-seo-fav", `${pg.name} Favicon`, (val, _, skipSelf) => {
+        seo.favicon = val;
+        studio.notify("seo");
+        if (!skipSelf) renderInspector(studio, null, onRender);
+      });
+      box.querySelector("#insp-seo-lang").oninput = (e) => { seo.lang = e.target.value || "en"; studio.notify("seo"); };
+      box.querySelector("#insp-seo-noindex").onchange = (e) => { seo.noindex = Boolean(e.target.checked); studio.notify("seo"); };
+
+      box.querySelector("#insp-set-home").onclick = () => { studio.setHomePageAcorn(pg.id); onRender(); };
       box.querySelector("#insp-dup-page").onclick = () => { studio.duplicatePageAcorn(pg.id); onRender(); };
       box.querySelector("#insp-del-page").onclick = () => { studio.deletePageAcorn(pg.id); onRender(); };
       return;
@@ -189,16 +370,11 @@ export function renderInspector(studio, layer, onRender) {
     : `<p style="color:var(--text-dim);margin:0;font-size:11px;">No text properties for this Acorn type.</p>`;
 
   let attrsHtml = "";
-  if (MEDIA_SRC_TYPES.has(htmlTarget.type)) {
-    attrsHtml += `
-      <div class="prop-grid">
-        <div class="prop-field" style="grid-column:span 2;"><label>Source URL</label><input id="insp-html-src" value="${escapeHtml(htmlTarget.src || "")}" placeholder="https://..."></div>
-      </div>`;
-  }
   if (htmlTarget.type === "image") {
     const pos = parseObjectPosition(htmlTarget.objectPosition);
     attrsHtml += `
       <div class="prop-grid">
+        ${renderImageField({ id: "insp-img-src", label: "Image Source", value: htmlTarget.src || "" })}
         <div class="prop-field"><label>Alt Text</label><input id="insp-img-alt" value="${escapeHtml(htmlTarget.alt || "")}" placeholder="Describe image"></div>
         <div class="prop-field">
           <label>Object Fit</label>
@@ -220,6 +396,11 @@ export function renderInspector(studio, layer, onRender) {
         <div class="prop-field"><label>Brightness (${htmlTarget.brightness ?? 100}%)</label><input id="insp-img-bright" type="range" min="50" max="150" value="${htmlTarget.brightness ?? 100}"></div>
         <div class="prop-field"><label>Contrast (${htmlTarget.contrast ?? 100}%)</label><input id="insp-img-contrast" type="range" min="50" max="150" value="${htmlTarget.contrast ?? 100}"></div>
         <div class="prop-field" style="grid-column:span 2;"><label>Saturate (${htmlTarget.saturate ?? 100}%)</label><input id="insp-img-sat" type="range" min="0" max="200" value="${htmlTarget.saturate ?? 100}"></div>
+      </div>`;
+  } else if (MEDIA_SRC_TYPES.has(htmlTarget.type)) {
+    attrsHtml += `
+      <div class="prop-grid">
+        <div class="prop-field" style="grid-column:span 2;"><label>Source URL</label><input id="insp-html-src" value="${escapeHtml(htmlTarget.src || "")}" placeholder="https://..."></div>
       </div>`;
   }
   if (htmlTarget.type === "button") {
@@ -273,9 +454,9 @@ export function renderInspector(studio, layer, onRender) {
         <div class="prop-field" style="grid-column:span 2;"><label>Rows (one line per row)</label><textarea id="insp-tbl-rows" rows="3">${escapeHtml(rowsStr)}</textarea></div>
       </div>`;
   }
-  if (htmlTarget.type === "nav") {
+  if (htmlTarget.type === "nav" || (isContainer && layer.widgetRole === "nav")) {
     const menus = studio.state.navigation.menus || [];
-    const activeMenu = menus.find(m => m.id === (htmlTarget.menuId || studio.state.navigation.activeMenuId)) || menus[0];
+    const activeMenu = menus.find(m => m.id === (htmlTarget.menuId || layer.menuId || studio.state.navigation.activeMenuId)) || menus[0];
     attrsHtml += `
       <div class="prop-grid">
         <div class="prop-field" style="grid-column:span 2;">
@@ -327,8 +508,8 @@ export function renderInspector(studio, layer, onRender) {
   if (htmlTarget.type === "beforeafter") {
     attrsHtml += `
       <div class="prop-grid">
-        <div class="prop-field" style="grid-column:span 2;"><label>Before Image URL</label><input id="insp-ba-before" value="${escapeHtml(htmlTarget.beforeSrc || "")}"></div>
-        <div class="prop-field" style="grid-column:span 2;"><label>After Image URL</label><input id="insp-ba-after" value="${escapeHtml(htmlTarget.afterSrc || "")}"></div>
+        ${renderImageField({ id: "insp-ba-before", label: "Before Image", value: htmlTarget.beforeSrc || "" })}
+        ${renderImageField({ id: "insp-ba-after", label: "After Image", value: htmlTarget.afterSrc || "" })}
         <div class="prop-field"><label>Before Label</label><input id="insp-ba-blbl" value="${escapeHtml(htmlTarget.beforeLabel || "Before")}"></div>
         <div class="prop-field"><label>After Label</label><input id="insp-ba-albl" value="${escapeHtml(htmlTarget.afterLabel || "After")}"></div>
       </div>`;
@@ -337,6 +518,7 @@ export function renderInspector(studio, layer, onRender) {
     const slidesText = (htmlTarget.slides || []).map(s => `${s.title || ""} | ${s.caption || ""} | ${s.src || ""}`).join("\n");
     attrsHtml += `
       <div class="prop-grid">
+        ${renderImageField({ id: "insp-car-s1", label: "Slide 1 Image", value: htmlTarget.slides?.[0]?.src || "" })}
         <div class="prop-field" style="grid-column:span 2;"><label>Slides (Title | Caption | ImageURL per line)</label><textarea id="insp-car-slides" rows="4">${escapeHtml(slidesText)}</textarea></div>
       </div>`;
   }
@@ -347,13 +529,14 @@ export function renderInspector(studio, layer, onRender) {
         <div class="prop-field"><label>Price</label><input id="insp-prod-price" type="number" min="0" step="0.01" value="${htmlTarget.price ?? 48}"></div>
         <div class="prop-field"><label>Currency</label><input id="insp-prod-curr" value="${escapeHtml(htmlTarget.currency || "$")}"></div>
         <div class="prop-field" style="grid-column:span 2;"><label>Variants (comma separated)</label><input id="insp-prod-vars" value="${escapeHtml((htmlTarget.variants || []).join(", "))}"></div>
-        <div class="prop-field" style="grid-column:span 2;"><label>Product Image URL</label><input id="insp-prod-src" value="${escapeHtml(htmlTarget.src || "")}"></div>
+        ${renderImageField({ id: "insp-prod-src", label: "Product Image", value: htmlTarget.src || "" })}
         <div class="prop-field" style="grid-column:span 2;"><label>External Checkout URL (optional)</label><input id="insp-prod-url" value="${escapeHtml(htmlTarget.checkoutUrl || "")}" placeholder="https://..."></div>
       </div>`;
   }
   if (isContainer) {
     attrsHtml += `
       <div class="prop-grid" style="padding-top:6px;border-top:1px solid var(--border);">
+        ${renderImageField({ id: "insp-cont-bg", label: "Container Background Image", value: layer.backgroundImage || "" })}
         <div class="prop-field"><label>Form Action URL</label><input id="insp-form-action" value="${escapeHtml(layer.formAction || "")}" placeholder="Leave empty for inline handler"></div>
         <div class="prop-field">
           <label>Form Method</label>
@@ -561,6 +744,12 @@ export function renderInspector(studio, layer, onRender) {
   box.querySelector("#insp-overflow").onchange = (e) => updateProp("overflow", e.target.value, true);
 
   bindHtml("#insp-html-src", "src");
+  bindImageField(box, "insp-img-src", `${layer.name}`, (val, effects, skipSelf) => {
+    studio.updateHtmlProp(layer, "src", val);
+    if (effects?.radius !== undefined) studio.updateHtmlProp(layer, "radius", effects.radius);
+    if (effects?.boxShadow !== undefined) studio.updateHtmlProp(layer, "boxShadow", effects.boxShadow);
+    onRender({ skipInspector: skipSelf });
+  }, { radius: htmlTarget.radius ?? 0, boxShadow: htmlTarget.boxShadow ?? "none" });
   bindHtml("#insp-img-alt", "alt");
   bindHtml("#insp-img-fit", "objectFit", v => v, "onchange");
   bindHtml("#insp-img-click", "onClickAction", v => v, "onchange");
@@ -577,6 +766,13 @@ export function renderInspector(studio, layer, onRender) {
     };
     fxEl.oninput = syncFocal;
     fyEl.oninput = syncFocal;
+  }
+
+  if (isContainer) {
+    bindImageField(box, "insp-cont-bg", `${layer.name} Background`, (val, _, skipSelf) => {
+      studio.updateAcornProp(layer, "backgroundImage", val);
+      onRender({ skipInspector: skipSelf });
+    });
   }
 
   bindHtml("#insp-btn-variant", "buttonVariant", v => v, "onchange");
@@ -596,11 +792,17 @@ export function renderInspector(studio, layer, onRender) {
   const tblRows = box.querySelector("#insp-tbl-rows");
   if (tblRows) tblRows.oninput = (e) => updateHtmlProp("rows", e.target.value.split("\n").map(line => line.split(",").map(c => c.trim())), true);
 
-  if (htmlTarget.type === "nav") {
+  if (htmlTarget.type === "nav" || (isContainer && layer.widgetRole === "nav")) {
     const menus = studio.state.navigation.menus || [];
-    const activeMenu = menus.find(m => m.id === (htmlTarget.menuId || studio.state.navigation.activeMenuId)) || menus[0];
-    box.querySelector("#insp-nav-menuid").onchange = (e) => { updateHtmlProp("menuId", e.target.value, false); onRender(); };
-    box.querySelector("#insp-nav-brand").oninput = (e) => { if (activeMenu) { activeMenu.brandLabel = e.target.value; studio.notify("navigation"); onRender({ skipInspector: true }); } };
+    const activeMenu = menus.find(m => m.id === (htmlTarget.menuId || layer.menuId || studio.state.navigation.activeMenuId)) || menus[0];
+    box.querySelector("#insp-nav-menuid").onchange = (e) => {
+      if (isContainer) updateProp("menuId", e.target.value, false);
+      else updateHtmlProp("menuId", e.target.value, false);
+      onRender();
+    };
+    box.querySelector("#insp-nav-brand").oninput = (e) => {
+      if (activeMenu) { activeMenu.brandLabel = e.target.value; studio.notify("navigation"); onRender({ skipInspector: true }); }
+    };
     box.querySelector("#insp-nav-orient").onchange = (e) => { if (activeMenu) { activeMenu.orientation = e.target.value; studio.notify("navigation"); onRender(); } };
     box.querySelector("#insp-nav-mobile").onchange = (e) => { if (activeMenu) { activeMenu.mobileMode = e.target.value; studio.notify("navigation"); onRender(); } };
     box.querySelector("#insp-nav-sticky").onchange = (e) => { if (activeMenu) { activeMenu.sticky = Boolean(e.target.checked); studio.notify("navigation"); onRender({ skipInspector: true }); } };
@@ -622,10 +824,16 @@ export function renderInspector(studio, layer, onRender) {
     box.querySelector("#insp-nav-add-theme").onclick = () => {
       if (activeMenu) {
         activeMenu.includeThemeToggle = true;
-        studio.notify("navigation");
-        studio.recordHistory("Added Dark Mode Toggle to Navbar");
-        onRender();
       }
+      if (isContainer && layer.widgetRole === "nav") {
+        const hasToggle = (layer.children || []).some(c => (getLeafHtmlChild(c) || c).type === "themetoggle");
+        if (!hasToggle) {
+          studio.addAcornInsideContainer(layer, "themetoggle", { width: 112, height: 34, widgetPart: "nav-theme" });
+        }
+      }
+      studio.notify("navigation");
+      studio.recordHistory("Added Dark Mode Toggle to Navbar");
+      onRender();
     };
     box.querySelector("#insp-nav-cta-lbl").oninput = (e) => { if (activeMenu) { activeMenu.cta = activeMenu.cta || {}; activeMenu.cta.label = e.target.value; studio.notify("navigation"); onRender({ skipInspector: true }); } };
     box.querySelector("#insp-nav-cta-link").onchange = (e) => { if (activeMenu) { activeMenu.cta = activeMenu.cta || {}; activeMenu.cta.linkTo = e.target.value; studio.notify("navigation"); } };
@@ -642,11 +850,16 @@ export function renderInspector(studio, layer, onRender) {
       updateHtmlProp("items", parsed, true);
     };
   }
-  bindHtml("#insp-ba-before", "beforeSrc");
-  bindHtml("#insp-ba-after", "afterSrc");
+  bindImageField(box, "insp-ba-before", "Before Image", (val, _, skipSelf) => updateHtmlProp("beforeSrc", val, skipSelf));
+  bindImageField(box, "insp-ba-after", "After Image", (val, _, skipSelf) => updateHtmlProp("afterSrc", val, skipSelf));
   bindHtml("#insp-ba-blbl", "beforeLabel");
   bindHtml("#insp-ba-albl", "afterLabel");
 
+  bindImageField(box, "insp-car-s1", "Slide 1 Image", (val, _, skipSelf) => {
+    const slides = Array.isArray(htmlTarget.slides) && htmlTarget.slides.length ? structuredClone(htmlTarget.slides) : [{ title: "Slide 1", caption: "", src: "" }];
+    slides[0].src = val;
+    updateHtmlProp("slides", slides, skipSelf);
+  });
   const carEl = box.querySelector("#insp-car-slides");
   if (carEl) {
     carEl.oninput = (e) => {
@@ -661,7 +874,10 @@ export function renderInspector(studio, layer, onRender) {
   bindHtml("#insp-prod-title", "title");
   bindHtml("#insp-prod-price", "price", v => Number(v) || 0);
   bindHtml("#insp-prod-curr", "currency");
-  bindHtml("#insp-prod-src", "src");
+  bindImageField(box, "insp-prod-src", "Product Image", (val, effects, skipSelf) => {
+    updateHtmlProp("src", val, skipSelf);
+    if (effects?.radius !== undefined) studio.updateHtmlProp(layer, "radius", effects.radius);
+  }, { radius: htmlTarget.radius ?? 10 });
   bindHtml("#insp-prod-url", "checkoutUrl");
   const prodVars = box.querySelector("#insp-prod-vars");
   if (prodVars) {

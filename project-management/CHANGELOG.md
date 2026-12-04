@@ -6,6 +6,13 @@ Meaningful changes only. Keep entries chronological; do not rewrite old history.
 
 ## 2026-12-04
 
+### Added (FEATURE-008)
+- Switched `addHtmlElementAcorn()` and `addNavPreset()` (`src/core/state.js`) to create `nav`, `accordion`, `beforeafter`, `carousel`, and `product` directly as editable Container Acorns (`type: "group"`, `widgetRole`, `isLeafAcorn === false`) pre-populated with real editable child Acorns across all 4 `VIEW`s, with `addAcornInsideContainer()` support and full backwards compatibility for legacy 1:1 Leaf composite Acorns; updated `previewBuilder.js` and `staticExporter.js` to preserve full interactive runtime behavior on `widgetRole` Containers.
+- Added `showPageContextMenu()` (`src/ui/contextMenu.js`) on Site Map `PAGE` cards (`src/ui/canvasStage.js`) with `Open Page`, `Rename Page`, `Duplicate Page`, `Set as Home Page` (`setHomePageAcorn`), `Copy Page Style` / `Paste Page Style`, `Export Page HTML` (`getPageFilename`), and `Delete Page`.
+- Expanded `makePageAcorn()` / `ensurePageMetadata()` (`src/core/schema.js`, `src/core/oakFile.js`), `inspector.js`, `canvasStage.js`, `previewBuilder.js`, and `staticExporter.js` with `Layout & Structure` (`slug`, `maxWidth`, `padding`, `overflowX`, `smoothScroll`), `Background & Surface` (`color`, gradient, `image`, `size`, `position`, `repeat`, overlay), `Typography Defaults`, and `SEO, Favicon & Meta` (`favicon`, `lang`, `noindex`), plus Container `backgroundImage`.
+- Added reusable `renderImageField()` + `bindImageField()` (`src/ui/inspector.js`) across `image`, `PAGE`, `Container`, `beforeafter`, `carousel`, and `product`, and implemented offline HTML5 `<canvas>` modal Image Studio (`src/ui/imageEditorModal.js` with Crop + aspect presets, Resize, Straighten/Rotate/Flip, WebP/PNG/JPEG + Quality KB/MB estimation, flood-fill BG Remover + Restore, Spot Heal, Auto-Enhance, filters/vignette/corners/shadow, and CORS restriction guard).
+- Added `tests/feature-008-composite-page-image-editor.test.js` (`41/41` total tests passing; all `src/**/*.js` and `buildPreviewTabHtml()` inline `<script>` syntax checks verified).
+
 ### Added (FEATURE-007)
 - Reorganized `.tool-dock` (`src/index.html`, `src/styles/studio.css`): removed standalone `[data-add-el="navlink"]` quick button and moved `#fly-nav` and `#fly-widgets` above `#fly-text`.
 - Added `#fly-colors` Color Palette & Mixer popover (`src/ui/colorPalette.js`): FG/BG swap, native color picker, hex input, `window.EyeDropper` with fallback status, Apply Fill / Apply Text Color, 2-color RGB Mixer (`0%–100%` slider + live preview), and 5-step auto tints & harmonies.

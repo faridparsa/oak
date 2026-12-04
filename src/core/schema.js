@@ -2,6 +2,8 @@ import {
   BASE_WIDTH,
   DEFAULT_CHILD_SIZING,
   DEFAULT_CONTAINER_LAYOUT,
+  DEFAULT_PAGE_BACKGROUND,
+  DEFAULT_PAGE_TYPOGRAPHY,
   DEFAULT_RULER_ENABLED,
   DEFAULT_VIEW_HEIGHT,
   DEFAULT_VIEWPORT,
@@ -39,9 +41,30 @@ export function makeViewAcorn(pageId, viewKey, zIndex) {
   };
 }
 
+/** Ensure expanded layout, background, typography, and SEO metadata exist on a PAGE Acorn. */
+export function ensurePageMetadata(page) {
+  if (!page || typeof page !== "object") return page;
+  page.slug = typeof page.slug === "string" ? page.slug : "";
+  page.maxWidth = page.maxWidth || "1440px";
+  page.padding = Number.isFinite(Number(page.padding)) ? Number(page.padding) : 0;
+  page.overflowX = page.overflowX === "visible" ? "visible" : "hidden";
+  page.smoothScroll = page.smoothScroll !== false;
+  page.background = { ...DEFAULT_PAGE_BACKGROUND, ...(page.background || {}) };
+  page.typography = { ...DEFAULT_PAGE_TYPOGRAPHY, ...(page.typography || {}) };
+  page.seo = {
+    title: page.seo?.title ?? page.name ?? "Page",
+    description: page.seo?.description ?? "",
+    ogImage: page.seo?.ogImage ?? "",
+    favicon: page.seo?.favicon ?? "",
+    lang: page.seo?.lang || "en",
+    noindex: Boolean(page.seo?.noindex)
+  };
+  return page;
+}
+
 /** Create a PAGE Acorn containing all 4 VIEW Acorns. */
 export function makePageAcorn(id, name, zIndex = 1) {
-  const page = {
+  const page = ensurePageMetadata({
     id,
     name,
     type: "page",
@@ -51,13 +74,9 @@ export function makePageAcorn(id, name, zIndex = 1) {
     width: BASE_WIDTH,
     height: DEFAULT_VIEW_HEIGHT,
     zIndex,
-    seo: {
-      title: name,
-      description: "",
-      ogImage: ""
-    },
+    seo: { title: name },
     children: []
-  };
+  });
   page.children = VP_ORDER.map((vk, idx) => makeViewAcorn(id, vk, idx + 1));
   return page;
 }
@@ -707,6 +726,7 @@ export function wrapInLeafAcorn(htmlNode, parentAcorn, opts = {}) {
     locked: Boolean(opts.locked),
     unitMode: opts.unitMode || "px",
     sizing: { ...DEFAULT_CHILD_SIZING, ...(opts.sizing || {}) },
+    ...(opts.linkTo ? { linkTo: opts.linkTo } : {}),
     children: [child]
   }, parentAcorn ? parentAcorn.id : null);
 
@@ -735,6 +755,9 @@ export function createContainerAcorn(opts = {}, parentId = null) {
     unitMode: opts.unitMode || "px",
     sizing: { ...DEFAULT_CHILD_SIZING, ...(opts.sizing || {}) },
     layout: { ...DEFAULT_CONTAINER_LAYOUT, ...(opts.layout || {}) },
+    ...(opts.widgetRole ? { widgetRole: opts.widgetRole } : {}),
+    ...(opts.menuId ? { menuId: opts.menuId } : {}),
+    ...(opts.backgroundImage ? { backgroundImage: opts.backgroundImage } : {}),
     children: opts.children || []
   }, parentId);
 }
@@ -767,7 +790,9 @@ export function duplicatePageAcornInProject(project, pageId) {
   };
   refreshIds(clone, project.root.id);
   clone.name = `${src.name} Copy`;
-  clone.seo = { ...(clone.seo || {}), title: clone.name };
+  clone.slug = "";
+  ensurePageMetadata(clone);
+  clone.seo.title = clone.name;
   clone.zIndex = pages.length + 1;
   pages.push(clone);
   enforceLeafSizesInTree(clone);

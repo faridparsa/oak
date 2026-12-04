@@ -42,6 +42,28 @@ export const DEFAULT_CHILD_SIZING = {
   heightMode: "fixed"
 };
 
+export const DEFAULT_PAGE_BACKGROUND = {
+  color: "#ffffff",
+  gradientEnabled: false,
+  gradientDir: "135deg",
+  gradientStart: "#f8fafc",
+  gradientEnd: "#e0e7ff",
+  image: "",
+  size: "cover",
+  position: "50% 50%",
+  repeat: "no-repeat",
+  overlayColor: "#000000",
+  overlayOpacity: 0
+};
+
+export const DEFAULT_PAGE_TYPOGRAPHY = {
+  fontFamily: "",
+  fontSize: 16,
+  color: "#18181b",
+  headingColor: "#09090b",
+  linkColor: "#2563eb"
+};
+
 export const UNIT_MODES = ["px", "%", "cqi", "clamp", "dvh"];
 
 export const EDITABLE_TEXT_TYPES = new Set([

@@ -18,7 +18,8 @@ Contains the zero-build, local-first **oak** web studio implementation using nat
 | `ui/renderElement.js` | Shared DOM renderer for v1.0 HTML element visuals, button variants, table themes, and escaping. |
 | `ui/colorPalette.js` | Color picking, RGB Mixer, 5-step tint/harmony generator, and `#fly-colors` popover controls. |
 | `ui/contextBar.js` | Dynamic context bar for tool hints, rotation, alignment, grouping, and duplication/deletion. |
-| `ui/contextMenu.js` | Floating right-click context menu for canvas Acorns and left-tree rows (`Copy/Paste Style`, `Duplicate`, `Order`, `Group`, `Lock`, `Hide`, `Delete`). |
+| `ui/contextMenu.js` | Floating right-click context menus for canvas Acorns, left-tree rows, and Site Map PAGE cards (`Copy/Paste Style`, `Duplicate`, `Order`, `Set as Home`, `Export Page HTML`, `Delete`). |
+| `ui/imageEditorModal.js` | Offline HTML5 `<canvas>` modal Image Editor (`Crop`, `Resize`, `Rotate/Flip`, `WebP/PNG/JPEG`, flood-fill `BG Remover`, `Spot Heal`, `Auto-Enhance`, filters, CORS guard). |
 | `ui/leftPanel.js` | Left panel tabs (`Acorns` expand/collapse + inline rename + drag-and-drop, `Saved Acorns`, `History`). |
 | `ui/inspector.js` | Right panel `Properties` tab (collapsible Layout & Units, Typography & Color, Box & Effects, HTML Attributes & Sync). |
 | `ui/navigationPanel.js` | Right panel `Navigation` tab for single-source-of-truth menu, dropdown, orientation, and mobile collapse management. |

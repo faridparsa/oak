@@ -244,6 +244,7 @@ export function applyHtmlNodeVisual(targetEl, node, ctx = {}) {
     const boxShape = node.type === "radio" ? "border-radius:50%;" : "border-radius:4px;";
     targetEl.innerHTML = `<span style="width:15px;height:15px;border:1.5px solid #64748b;${boxShape}display:inline-block;background:#fff;flex-shrink:0;"></span><span>${escapeHtml(node.text || (node.type === "radio" ? "Option A" : "Check me"))}</span>`;
   } else if (node.type === "select") {
+    const opts = Array.isArray(node.options) && node.options.length ? node.options : [node.text || "Select option..."];
     targetEl.style.background = "#fff";
     targetEl.style.border = "1px solid #cbd5e1";
     targetEl.style.borderRadius = (node.radius ?? 7) + "px";
@@ -253,7 +254,7 @@ export function applyHtmlNodeVisual(targetEl, node, ctx = {}) {
     targetEl.style.justifyContent = "space-between";
     targetEl.style.fontSize = (node.fontSize || 12) + "px";
     targetEl.style.color = node.color || "#334155";
-    targetEl.innerHTML = `<span>${escapeHtml(node.text || "Select option...")}</span><span>&#9662;</span>`;
+    targetEl.innerHTML = `<span>${escapeHtml(opts[0] || node.text || "Select option...")}</span><span>&#9662;</span>`;
   } else if (node.type === "range") {
     targetEl.style.display = "flex";
     targetEl.style.alignItems = "center";

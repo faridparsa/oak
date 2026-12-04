@@ -1,4 +1,4 @@
-import { VIEWPORTS } from "../core/constants.js";
+import { REPETITIVE_WIDGET_ADD_LABELS, VIEWPORTS } from "../core/constants.js";
 import { getLeafHtmlChild, isLeafAcorn, setAcornBox } from "../core/schema.js";
 
 export function renderContextBar(studio, onRender) {
@@ -42,11 +42,13 @@ export function renderContextBar(studio, onRender) {
     if (!l) return;
     const leafChild = getLeafHtmlChild(l);
     const isContainer = l.type === "group" && !leafChild;
+    const addLabel = isContainer && l.widgetRole ? REPETITIVE_WIDGET_ADD_LABELS[l.widgetRole] : "";
     bar.innerHTML = `
       <span class="ctx-label">${l.name}</span><div class="ctx-sep"></div>
       <div class="ctx-group"><span>Rotate</span><input type="number" id="ctx-rotate-input" class="ctx-input" style="width:54px;" value="${l.rotation || 0}"><span>&deg;</span></div>
       <button class="btn" id="ctx-center-btn">Center Horizontally</button>
       ${isContainer ? `<button class="btn" id="ctx-ungroup-btn">Ungroup</button>` : ""}
+      ${addLabel ? `<button class="btn primary" id="ctx-widget-add-btn">${addLabel}</button>` : ""}
       <div class="ctx-sep"></div>
       <button class="btn" id="ctx-dup-btn">Duplicate</button>
       <button class="btn" id="ctx-del-btn" style="color:#f87171;">Delete</button>
@@ -65,6 +67,13 @@ export function renderContextBar(studio, onRender) {
     if (ungrp) {
       ungrp.onclick = () => {
         studio.ungroupSelected();
+        onRender();
+      };
+    }
+    const wAdd = bar.querySelector("#ctx-widget-add-btn");
+    if (wAdd) {
+      wAdd.onclick = () => {
+        studio.appendCompositeItem(l.id);
         onRender();
       };
     }

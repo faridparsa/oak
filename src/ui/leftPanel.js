@@ -29,6 +29,10 @@ const ICONS = {
 
 export function getAcornTypeIconSvg(acorn) {
   const leafChild = getLeafHtmlChild(acorn);
+  const role = acorn.widgetRole;
+  if (role === "nav") return ICONS.nav;
+  if (role === "product") return ICONS.product;
+  if (["accordion", "beforeafter", "carousel", "tabs", "pricing", "testimonials", "countdown", "alert"].includes(role)) return ICONS.widget;
   if (!leafChild && acorn.type === "group") return ICONS.container;
   const type = leafChild ? leafChild.type : acorn.type;
   if (type === "heading") return ICONS.heading;
@@ -36,7 +40,7 @@ export function getAcornTypeIconSvg(acorn) {
   if (type === "navlink") return ICONS.link;
   if (type === "nav") return ICONS.nav;
   if (type === "product") return ICONS.product;
-  if (["accordion", "beforeafter", "carousel", "themetoggle"].includes(type)) return ICONS.widget;
+  if (["accordion", "beforeafter", "carousel", "themetoggle", "tabs", "pricing", "testimonials", "countdown", "alert"].includes(type)) return ICONS.widget;
   if (type === "button") return ICONS.button;
   if (type === "image") return ICONS.image;
   if (["video", "audio", "iframe"].includes(type)) return ICONS.media;

@@ -71,7 +71,8 @@ test("Legacy 1:1 Leaf composite Acorns remain backwards compatible and convert c
   assert.ok(converted);
   assert.equal(isLeafAcorn(converted), false);
   assert.equal(converted.widgetRole, "accordion");
-  assert.ok(converted.children.length >= 4);
+  assert.ok(converted.children.length >= 2);
+  assert.ok(converted.children.every(item => item.type === "group" && item.children.length >= 2));
 });
 
 test("PAGE actions (setHomePageAcorn, copyPageStyle/pastePageStyle) and expanded PAGE properties compile to preview & static HTML/CSS", () => {

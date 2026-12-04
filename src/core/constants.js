@@ -25,7 +25,8 @@ export const ELEMENT_TYPES = new Set([
   "image", "video", "audio", "iframe",
   "textbox", "email", "password", "number", "textarea", "checkbox", "radio", "select", "date", "range",
   "button", "table", "nav",
-  "accordion", "beforeafter", "carousel", "themetoggle", "product"
+  "accordion", "beforeafter", "carousel", "themetoggle", "product",
+  "tabs", "pricing", "testimonials", "countdown", "alert"
 ]);
 
 export const DEFAULT_CONTAINER_LAYOUT = {
@@ -73,8 +74,46 @@ export const EDITABLE_TEXT_TYPES = new Set([
 ]);
 
 export const COMPOSITE_EDITABLE_TYPES = new Set([
-  "nav", "accordion", "beforeafter", "carousel", "product"
+  "nav", "accordion", "beforeafter", "carousel", "product",
+  "tabs", "pricing", "testimonials", "countdown", "alert"
 ]);
+
+export const WIDGET_ROLE_LABELS = {
+  "": "Standard Container",
+  nav: "Navigation",
+  accordion: "Accordion",
+  beforeafter: "Before / After Slider",
+  carousel: "Carousel",
+  product: "Product Card",
+  tabs: "Tabs",
+  pricing: "Pricing Cards",
+  testimonials: "Testimonials",
+  countdown: "Countdown Timer",
+  alert: "Alert Banner"
+};
+
+export const WIDGET_ROLE_GUIDE = {
+  nav: "Navigation bar holding Brand, Nav Links, CTA button, and optional Dark Mode toggle.",
+  accordion: "Expandable FAQ container. Each child container group renders as a collapsible <details> item (first heading = title, rest = body).",
+  beforeafter: "Comparison slider containing two nested groups: Before (image + label) and After (image + label).",
+  carousel: "Slide showcase. Each nested Slide Container holds an image, heading, and caption text.",
+  product: "Commerce card holding Image, Title heading, Price text, Dropdown (select) variants, and Add to Bag button.",
+  tabs: "Tabbed panel. Each nested Tab Container's first heading/text becomes the tab button and remaining children form the tab body.",
+  pricing: "Pricing grid. Each nested Tier Container holds a heading, price text, feature list, and CTA button.",
+  testimonials: "Social proof grid. Each nested Testimonial Container holds avatar image, quote, author heading, and rating text.",
+  countdown: "Live countdown timer targeting Widget Target Date. Holds 4 nested unit containers (Days, Hours, Minutes, Seconds).",
+  alert: "Dismissible notification banner containing badge, heading, body text, and a close button (onClickAction: dismiss-parent)."
+};
+
+export const REPETITIVE_WIDGET_ADD_LABELS = {
+  carousel: "+ Add Slide",
+  accordion: "+ Add Item",
+  tabs: "+ Add Tab",
+  pricing: "+ Add Tier",
+  testimonials: "+ Add Testimonial"
+};
+
+export const BUTTON_ON_CLICK_ACTIONS = ["none", "navigate", "toggle-theme", "submit-form", "dismiss-parent"];
 
 export const BUTTON_VARIANTS = ["solid", "outline", "ghost", "pill", "icon", "submit"];
 
@@ -138,17 +177,22 @@ export function getDefaultElementTemplate(type, fgColor = "#2563eb") {
     textarea: { name: "Textarea",   width: 272, height: 96,  placeholder: "Write a message..." },
     checkbox: { name: "Checkbox",   width: 160, height: 28,  text: "Check me", fontSize: 13, color: "#18181b" },
     radio:    { name: "Radio",      width: 160, height: 28,  text: "Option A", fontSize: 13, color: "#18181b" },
-    select:   { name: "Dropdown",   width: 208, height: 36,  text: "Select option...", radius: 7 },
+    select:   { name: "Dropdown",   width: 208, height: 36,  text: "Select option...", options: ["Option A", "Option B", "Option C"], radius: 7 },
     date:     { name: "Date Picker",width: 192, height: 36,  placeholder: "YYYY-MM-DD" },
     range:    { name: "Slider",     width: 208, height: 28,  fill: fgColor },
-    button:      { name: "Button",        width: 144, height: 40,  text: "Get Started", fill: fgColor, color: "#ffffff", radius: 8, buttonVariant: "solid", icon: "" },
+    button:      { name: "Button",        width: 144, height: 40,  text: "Get Started", fill: fgColor, color: "#ffffff", radius: 8, buttonVariant: "solid", icon: "", onClickAction: "none" },
     table:       { name: "Table",         width: 320, height: 112, columns: ["Col 1", "Col 2", "Col 3"], rows: [["Cell", "Cell", "Cell"]], tableTheme: "minimal" },
     nav:         { name: "Navigation",    width: 896, height: 56,  menuId: "nav_main", fill: "#ffffff", color: "#18181b", radius: 8 },
-    accordion:   { name: "Accordion",     width: 360, height: 176, fill: "#ffffff", color: "#18181b", radius: 8, items: [{ title: "Frequently Asked Question 1", body: "Add your detailed answer here." }, { title: "Frequently Asked Question 2", body: "Details expand cleanly on click." }] },
+    accordion:   { name: "Accordion",     width: 360, height: 196, fill: "#ffffff", color: "#18181b", radius: 8, items: [{ title: "Frequently Asked Question 1", body: "Add your detailed answer here." }, { title: "Frequently Asked Question 2", body: "Details expand cleanly on click." }] },
     beforeafter: { name: "Before / After",width: 360, height: 220, beforeSrc: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop", afterSrc: "https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=500&auto=format&fit=crop", beforeLabel: "Before", afterLabel: "After", radius: 8 },
     carousel:    { name: "Carousel",      width: 420, height: 240, fill: "#18181b", color: "#ffffff", radius: 10, slides: [{ src: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop", title: "Featured Work", caption: "Landscape Series" }, { src: "https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=500&auto=format&fit=crop", title: "Studio Detail", caption: "2026 Collection" }] },
     themetoggle: { name: "Theme Toggle",  width: 144, height: 40,  text: "Dark Mode", fill: "#27272a", color: "#f4f4f5", radius: 999 },
-    product:     { name: "Product Card",  width: 256, height: 320, title: "Signed Art Print", price: 48, currency: "$", variants: ["8×10", "12×16", "18×24"], src: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop", checkoutUrl: "", fill: "#ffffff", color: "#18181b", radius: 10 }
+    product:     { name: "Product Card",  width: 272, height: 344, title: "Signed Art Print", price: 48, currency: "$", variants: ["8×10", "12×16", "18×24"], src: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop", checkoutUrl: "", fill: "#ffffff", color: "#18181b", radius: 10 },
+    tabs:        { name: "Tabs Panel",    width: 440, height: 210, fill: "#ffffff", color: "#18181b", radius: 10 },
+    pricing:     { name: "Pricing Cards", width: 680, height: 300, fill: "transparent", color: "#18181b", radius: 12 },
+    testimonials:{ name: "Testimonials",  width: 580, height: 240, fill: "transparent", color: "#18181b", radius: 12 },
+    countdown:   { name: "Countdown",     width: 440, height: 124, fill: "#0f172a", color: "#ffffff", radius: 12 },
+    alert:       { name: "Alert Banner",  width: 520, height: 76,  fill: "#eff6ff", color: "#1e3a8a", radius: 10 }
   };
   return templates[type] ? structuredClone(templates[type]) : null;
 }

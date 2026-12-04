@@ -184,6 +184,23 @@ export function syncAutoMenusWithPages(project) {
   return nav;
 }
 
+/** Normalize `root.guidesByView` (cross-PAGE guides keyed by VIEW: mobile, normal, wide, xwide). */
+export function ensureRootGuides(root) {
+  if (!root || typeof root !== "object") return {};
+  const raw = root.guidesByView && typeof root.guidesByView === "object" ? root.guidesByView : {};
+  if (raw.extrawide && !raw.xwide) raw.xwide = raw.extrawide;
+  const clean = {};
+  for (const vk of VP_ORDER) {
+    const entry = raw[vk] && typeof raw[vk] === "object" ? raw[vk] : {};
+    const normList = (arr) => Array.isArray(arr)
+      ? [...new Set(arr.map(v => Math.round(Number(v))).filter(v => Number.isFinite(v) && v >= 0))].sort((a, b) => a - b)
+      : [];
+    clean[vk] = { h: normList(entry.h), v: normList(entry.v) };
+  }
+  root.guidesByView = clean;
+  return clean;
+}
+
 /**
  * Create a fresh default oak project:
  * Root Oak (`parentId: null`) -> one blank `Home` PAGE open in NORMAL VIEW, Ruler OFF.
@@ -195,8 +212,10 @@ export function createDefaultOakProject(name = "Untitled.oak") {
     name: "Oak",
     type: "root",
     parentId: null,
+    guidesByView: { mobile: { h: [], v: [] }, normal: { h: [], v: [] }, wide: { h: [], v: [] }, xwide: { h: [], v: [] } },
     children: [homePage]
   }, null);
+  ensureRootGuides(root);
 
   return {
     schemaVersion: OAK_SCHEMA_VERSION,

@@ -19,6 +19,7 @@ import {
   duplicatePageAcornInProject,
   ensurePageMetadata,
   ensureProjectNavigation,
+  ensureRootGuides,
   findAcornById,
   getFlatContentNodes,
   getLeafHtmlChild,
@@ -45,9 +46,10 @@ export function snapValue(val, snapActive, altBypass = false, min = 0) {
 }
 
 /**
- * Compute smart alignment guides and snapped `{ x, y }` against canvas edges/center and sibling Acorns.
+ * Compute smart alignment guides and snapped `{ x, y }` against canvas edges/center,
+ * sibling Acorns, and active VIEW horizontal/vertical ruler guides.
  */
-export function computeSmartGuides(movingId, box, layers, canvasW, canvasH, snapEnabled = true) {
+export function computeSmartGuides(movingId, box, layers, canvasW, canvasH, snapEnabled = true, viewGuides = null) {
   const mL = box.x;
   const mR = box.x + box.width;
   const mCx = box.x + box.width / 2;
@@ -58,6 +60,10 @@ export function computeSmartGuides(movingId, box, layers, canvasW, canvasH, snap
 
   const vTargets = [0, canvasW / 2, canvasW];
   const hTargets = [0, canvasH / 2, canvasH];
+  if (viewGuides) {
+    for (const vx of viewGuides.v || []) if (Number.isFinite(Number(vx))) vTargets.push(Number(vx));
+    for (const hy of viewGuides.h || []) if (Number.isFinite(Number(hy))) hTargets.push(Number(hy));
+  }
   for (const o of layers || []) {
     if (o.id === movingId || o.visible === false) continue;
     const od = o._display || o;
@@ -219,7 +225,7 @@ const NON_LAYOUT_ACORN_KEYS = new Set([
   "name", "opacity", "linkTo", "unitMode", "overflow", "boxShadow",
   "borderWidth", "borderColor", "fill", "radius", "layout", "sizing", "widthPercent",
   "hoverEffect", "scrollReveal", "isGlobal", "globalId", "formAction", "formMethod", "formSuccessMsg",
-  "widgetRole", "menuId", "widgetMeta", "backgroundImage", "backgroundSize", "backgroundPosition"
+  "widgetRole", "menuId", "widgetMeta", "targetDate", "backgroundImage", "backgroundSize", "backgroundPosition"
 ]);
 const NON_LAYOUT_HTML_KEYS = new Set([
   "name", "text", "placeholder", "fontFamily", "fontSize", "fontWeight",
@@ -230,7 +236,7 @@ const NON_LAYOUT_HTML_KEYS = new Set([
   "brightness", "contrast", "saturate", "shadow", "linkTo", "columns", "rows",
   "hoverEffect", "scrollReveal", "items", "beforeSrc", "afterSrc", "beforeLabel", "afterLabel",
   "slides", "title", "price", "currency", "variants", "checkoutUrl",
-  "buttonVariant", "icon", "tableTheme"
+  "buttonVariant", "icon", "tableTheme", "options"
 ]);
 
 const STYLE_COPY_KEYS = [
@@ -344,6 +350,7 @@ export function createStudioState(initialProject = null, onChange = null) {
 
   function loadProject(nextProject) {
     project = nextProject;
+    ensureRootGuides(project.root);
     ensureProjectNavigation(project);
     const firstPage = getPageAcorns(project.root)[0];
     state.currentViewport = project.settings?.currentViewport || DEFAULT_VIEWPORT;
@@ -707,19 +714,167 @@ export function createStudioState(initialProject = null, onChange = null) {
     }
   }
 
-  function populateCompositeContainer(container, type, spec) {
-    const makeChild = (cType, overrides = {}, opts = {}) => {
-      const childHtml = createHtmlElementNode(cType, overrides, state.fgColor);
-      return wrapInLeafAcorn(childHtml, container, {
-        x: 0,
-        y: 0,
-        width: opts.width ?? childHtml.width,
-        height: opts.height ?? childHtml.height,
-        zIndex: opts.zIndex ?? 1,
-        linkTo: opts.linkTo || "",
-        sizing: opts.sizing || { widthMode: "fixed", heightMode: "fixed" }
+  function makeLeafChildForOwner(ownerAcorn, cType, overrides = {}, opts = {}) {
+    const childHtml = createHtmlElementNode(cType, overrides, state.fgColor);
+    const wrapped = wrapInLeafAcorn(childHtml, ownerAcorn, {
+      x: 0,
+      y: 0,
+      width: opts.width ?? childHtml.width,
+      height: opts.height ?? childHtml.height,
+      zIndex: opts.zIndex ?? 1,
+      linkTo: opts.linkTo || "",
+      sizing: opts.sizing || { widthMode: "fixed", heightMode: "fixed" }
+    });
+    if (opts.widgetPart) wrapped.widgetPart = opts.widgetPart;
+    return wrapped;
+  }
+
+  function createWidgetSubGroup(ownerAcorn, opts, buildKidsFn) {
+    const sub = createContainerAcorn({
+      name: opts.name || "Group",
+      x: 0,
+      y: 0,
+      width: opts.width || 200,
+      height: opts.height || 100,
+      zIndex: opts.zIndex || 1,
+      fill: opts.fill ?? "transparent",
+      borderWidth: opts.borderWidth ?? 0,
+      borderColor: opts.borderColor || "#e2e8f0",
+      radius: opts.radius ?? 8,
+      sizing: opts.sizing || { widthMode: "fill", heightMode: "fixed" },
+      layout: opts.layout || { mode: "flex-col", padding: 8, gap: 6, alignItems: "stretch", justifyContent: "flex-start", gridCols: 2 }
+    }, ownerAcorn.id);
+    if (opts.widgetPart) sub.widgetPart = opts.widgetPart;
+    sub.children = buildKidsFn(sub) || [];
+    linkAcornTree(sub, ownerAcorn.id);
+    reflowContainerChildren(sub);
+    sub.children.forEach(syncLeafChildSize);
+    return sub;
+  }
+
+  function createWidgetItemGroup(container, role, index, data = {}) {
+    const outerW = container.width || 360;
+    const innerW = Math.max(120, outerW - 24);
+    const zIndex = (container.children?.length || 0) + 1;
+
+    if (role === "carousel") {
+      return createWidgetSubGroup(container, {
+        name: data.name || `Slide ${index}`,
+        width: innerW,
+        height: 196,
+        zIndex,
+        fill: "#18181b",
+        radius: 8,
+        widgetPart: "carousel-slide"
+      }, (grp) => {
+        const gw = Math.max(100, grp.width - 16);
+        return [
+          makeLeafChildForOwner(grp, "image", { name: `Slide ${index} Image`, src: data.src || "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop", alt: data.title || `Slide ${index}` }, { width: gw, height: 120, zIndex: 1, widgetPart: "slide-img", sizing: { widthMode: "fill", heightMode: "fixed" } }),
+          makeLeafChildForOwner(grp, "heading", { name: `Slide ${index} Title`, text: data.title || `Slide ${index}`, fontSize: 15, fontWeight: "700", color: data.color || "#ffffff" }, { width: gw, height: 24, zIndex: 2, widgetPart: "slide-title", sizing: { widthMode: "fill", heightMode: "fixed" } }),
+          makeLeafChildForOwner(grp, "text", { name: `Slide ${index} Caption`, text: data.caption ?? "Slide description", fontSize: 12, color: data.color || "#e4e4e7" }, { width: gw, height: 22, zIndex: 3, widgetPart: "slide-caption", sizing: { widthMode: "fill", heightMode: "fixed" } })
+        ];
       });
-    };
+    }
+
+    if (role === "accordion") {
+      return createWidgetSubGroup(container, {
+        name: data.name || `Item ${index}`,
+        width: innerW,
+        height: 84,
+        zIndex,
+        fill: "#f8fafc",
+        borderWidth: 1,
+        borderColor: "#e2e8f0",
+        radius: 6,
+        widgetPart: "acc-item"
+      }, (grp) => {
+        const gw = Math.max(100, grp.width - 16);
+        return [
+          makeLeafChildForOwner(grp, "heading", { name: `FAQ Title ${index}`, text: data.title || `Frequently Asked Question ${index}`, fontSize: 14, fontWeight: "600", color: data.color || "#18181b" }, { width: gw, height: 26, zIndex: 1, widgetPart: "faq-title", sizing: { widthMode: "fill", heightMode: "fixed" } }),
+          makeLeafChildForOwner(grp, "text", { name: `FAQ Answer ${index}`, text: data.body || "Add your detailed answer here.", fontSize: 12, color: "#475569" }, { width: gw, height: 34, zIndex: 2, widgetPart: "faq-body", sizing: { widthMode: "fill", heightMode: "fixed" } })
+        ];
+      });
+    }
+
+    if (role === "tabs") {
+      return createWidgetSubGroup(container, {
+        name: data.name || `Tab ${index}`,
+        width: innerW,
+        height: 112,
+        zIndex,
+        fill: "#f8fafc",
+        borderWidth: 1,
+        borderColor: "#e2e8f0",
+        radius: 8,
+        widgetPart: "tab-item"
+      }, (grp) => {
+        const gw = Math.max(100, grp.width - 16);
+        return [
+          makeLeafChildForOwner(grp, "heading", { name: `Tab ${index} Label`, text: data.title || `Tab ${index}`, fontSize: 14, fontWeight: "700", color: "#18181b" }, { width: gw, height: 26, zIndex: 1, widgetPart: "tab-label", sizing: { widthMode: "fill", heightMode: "fixed" } }),
+          makeLeafChildForOwner(grp, "text", { name: `Tab ${index} Content`, text: data.body || `Content for Tab ${index}. Click tab buttons to switch views.`, fontSize: 13, color: "#334155" }, { width: gw, height: 54, zIndex: 2, widgetPart: "tab-body", sizing: { widthMode: "fill", heightMode: "fixed" } })
+        ];
+      });
+    }
+
+    if (role === "pricing") {
+      const cardW = Math.max(160, Math.round((innerW - 24) / 3));
+      const defTiers = [
+        { name: "Starter", price: "$19/mo", list: "3 Projects\nCommunity Support\n10 GB Assets", cta: "Start Free" },
+        { name: "Pro", price: "$49/mo", list: "Unlimited Projects\nPriority Support\n100 GB Assets", cta: "Choose Pro" },
+        { name: "Enterprise", price: "$149/mo", list: "Custom Domains\nDedicated SLA\nUnlimited Storage", cta: "Contact Sales" }
+      ];
+      const tier = data.tier || defTiers[(index - 1) % defTiers.length];
+      return createWidgetSubGroup(container, {
+        name: tier.name,
+        width: cardW,
+        height: 268,
+        zIndex,
+        fill: index === 2 ? "#eff6ff" : "#ffffff",
+        borderWidth: index === 2 ? 2 : 1,
+        borderColor: index === 2 ? state.fgColor : "#e2e8f0",
+        radius: 10,
+        sizing: { widthMode: "fill", heightMode: "fixed" },
+        widgetPart: "pricing-tier"
+      }, (grp) => {
+        const gw = Math.max(120, grp.width - 16);
+        return [
+          makeLeafChildForOwner(grp, "heading", { name: `${tier.name} Heading`, text: tier.name, fontSize: 18, fontWeight: "700", color: "#0f172a" }, { width: gw, height: 28, zIndex: 1, sizing: { widthMode: "fill", heightMode: "fixed" } }),
+          makeLeafChildForOwner(grp, "text", { name: `${tier.name} Price`, text: `**${tier.price}**`, fontSize: 22, fontWeight: "700", color: state.fgColor }, { width: gw, height: 32, zIndex: 2, sizing: { widthMode: "fill", heightMode: "fixed" } }),
+          makeLeafChildForOwner(grp, "list", { name: `${tier.name} Features`, text: tier.list, fontSize: 12.5, color: "#334155" }, { width: gw, height: 92, zIndex: 3, sizing: { widthMode: "fill", heightMode: "fixed" } }),
+          makeLeafChildForOwner(grp, "button", { name: `${tier.name} CTA`, text: tier.cta, fill: state.fgColor, color: "#ffffff", radius: 8 }, { width: gw, height: 36, zIndex: 4, sizing: { widthMode: "fill", heightMode: "fixed" } })
+        ];
+      });
+    }
+
+    if (role === "testimonials") {
+      const cardW = Math.max(180, Math.round((innerW - 12) / 2));
+      return createWidgetSubGroup(container, {
+        name: data.name || `Testimonial ${index}`,
+        width: cardW,
+        height: 210,
+        zIndex,
+        fill: "#ffffff",
+        borderWidth: 1,
+        borderColor: "#e2e8f0",
+        radius: 10,
+        sizing: { widthMode: "fill", heightMode: "fixed" },
+        widgetPart: "testimonial-item"
+      }, (grp) => {
+        const gw = Math.max(120, grp.width - 16);
+        return [
+          makeLeafChildForOwner(grp, "image", { name: "Avatar", src: data.src || "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=200&auto=format&fit=crop", alt: data.author || `Client ${index}`, radius: 999 }, { width: 48, height: 48, zIndex: 1 }),
+          makeLeafChildForOwner(grp, "quote", { name: "Quote", text: data.quote || "oak Studio made launching our multi-page site effortless.", fontSize: 13 }, { width: gw, height: 64, zIndex: 2, sizing: { widthMode: "fill", heightMode: "fixed" } }),
+          makeLeafChildForOwner(grp, "heading", { name: "Author", text: data.author || `Alex Morgan ${index}`, fontSize: 14, fontWeight: "700", color: "#0f172a" }, { width: gw, height: 24, zIndex: 3, sizing: { widthMode: "fill", heightMode: "fixed" } }),
+          makeLeafChildForOwner(grp, "text", { name: "Rating", text: data.rating || "★★★★★ 5.0", fontSize: 12, color: "#eab308" }, { width: gw, height: 20, zIndex: 4, sizing: { widthMode: "fill", heightMode: "fixed" } })
+        ];
+      });
+    }
+
+    return null;
+  }
+
+  function populateCompositeContainer(container, type, spec) {
+    const makeChild = (cType, overrides = {}, opts = {}) => makeLeafChildForOwner(container, cType, overrides, opts);
 
     let layout = { mode: "flex-col", padding: 12, gap: 10, alignItems: "stretch", justifyContent: "flex-start", gridCols: 2 };
     const newChildren = [];
@@ -738,29 +893,25 @@ export function createStudioState(initialProject = null, onChange = null) {
         justifyContent: isVertical ? "flex-start" : "space-between",
         gridCols: 2
       };
-      const brand = makeChild("heading", {
+      newChildren.push(makeChild("heading", {
         name: "Nav Brand",
         text: menu?.brandLabel || "oak Site",
         fontSize: 16,
         fontWeight: "700",
         color: spec.color || "#18181b"
-      }, { width: 128, height: 30, zIndex: 1 });
-      brand.widgetPart = "nav-brand";
-      newChildren.push(brand);
+      }, { width: 128, height: 30, zIndex: 1, widgetPart: "nav-brand" }));
       (menu?.items || []).forEach((it, idx) => {
-        const lnk = makeChild("navlink", {
+        newChildren.push(makeChild("navlink", {
           name: it.label || `Nav Link ${idx + 1}`,
           text: it.label || "Link",
           fontSize: spec.fontSize || 14,
           fontWeight: spec.fontWeight || "500",
           color: spec.color || "#18181b",
           href: it.href || ""
-        }, { width: 76, height: 28, zIndex: idx + 2, linkTo: it.linkTo || "" });
-        lnk.widgetPart = "nav-link";
-        newChildren.push(lnk);
+        }, { width: 76, height: 28, zIndex: idx + 2, linkTo: it.linkTo || "", widgetPart: "nav-link" }));
       });
       if (menu?.cta?.label) {
-        const cta = makeChild("button", {
+        newChildren.push(makeChild("button", {
           name: "Nav CTA",
           text: menu.cta.label,
           fill: state.fgColor,
@@ -768,141 +919,161 @@ export function createStudioState(initialProject = null, onChange = null) {
           radius: 6,
           buttonVariant: "solid",
           href: menu.cta.href || ""
-        }, { width: 112, height: 34, zIndex: newChildren.length + 1, linkTo: menu.cta.linkTo || "" });
-        cta.widgetPart = "nav-cta";
-        newChildren.push(cta);
+        }, { width: 112, height: 34, zIndex: newChildren.length + 1, linkTo: menu.cta.linkTo || "", widgetPart: "nav-cta" }));
       }
       if (menu?.includeThemeToggle) {
-        const tgl = makeChild("themetoggle", {
+        newChildren.push(makeChild("themetoggle", {
           name: "Nav Theme Toggle",
           text: "Dark Mode"
-        }, { width: 112, height: 34, zIndex: newChildren.length + 1 });
-        tgl.widgetPart = "nav-theme";
-        newChildren.push(tgl);
+        }, { width: 112, height: 34, zIndex: newChildren.length + 1, widgetPart: "nav-theme" }));
       }
     } else if (type === "accordion") {
       const items = Array.isArray(spec.items) && spec.items.length
         ? spec.items
-        : [{ title: "Frequently Asked Question 1", body: "Add your detailed answer here." }];
+        : [{ title: "Frequently Asked Question 1", body: "Add your detailed answer here." }, { title: "Frequently Asked Question 2", body: "Details expand cleanly on click." }];
       items.forEach((it, idx) => {
-        const hd = makeChild("heading", {
-          name: `FAQ Title ${idx + 1}`,
-          text: it.title || `Item ${idx + 1}`,
-          fontSize: 14,
-          fontWeight: "600",
-          color: spec.color || "#18181b"
-        }, { width: innerW, height: 26, zIndex: newChildren.length + 1, sizing: { widthMode: "fill", heightMode: "fixed" } });
-        hd.widgetPart = "faq-title";
-        const body = makeChild("text", {
-          name: `FAQ Answer ${idx + 1}`,
-          text: it.body || "",
-          fontSize: 12,
-          color: "#475569"
-        }, { width: innerW, height: 36, zIndex: newChildren.length + 2, sizing: { widthMode: "fill", heightMode: "fixed" } });
-        body.widgetPart = "faq-body";
-        newChildren.push(hd, body);
+        newChildren.push(createWidgetItemGroup(container, "accordion", idx + 1, { title: it.title, body: it.body, color: spec.color }));
       });
     } else if (type === "beforeafter") {
       layout = { mode: "flex-row", padding: 8, gap: 8, alignItems: "stretch", justifyContent: "space-between", gridCols: 2 };
-      const halfW = Math.max(80, Math.round((innerW - 8) / 2));
-      const imgH = Math.max(96, (container.height || spec.height || 220) - 44);
-      const bImg = makeChild("image", {
-        name: spec.beforeLabel || "Before",
-        src: spec.beforeSrc || "",
-        alt: spec.beforeLabel || "Before"
-      }, { width: halfW, height: imgH, zIndex: 1 });
-      bImg.widgetPart = "before-img";
-      const aImg = makeChild("image", {
-        name: spec.afterLabel || "After",
-        src: spec.afterSrc || "",
-        alt: spec.afterLabel || "After"
-      }, { width: halfW, height: imgH, zIndex: 2 });
-      aImg.widgetPart = "after-img";
-      const bLbl = makeChild("text", {
-        name: "Before Label",
-        text: spec.beforeLabel || "Before",
-        fontSize: 12,
-        fontWeight: "600"
-      }, { width: halfW, height: 24, zIndex: 3 });
-      bLbl.widgetPart = "before-lbl";
-      const aLbl = makeChild("text", {
-        name: "After Label",
-        text: spec.afterLabel || "After",
-        fontSize: 12,
-        fontWeight: "600"
-      }, { width: halfW, height: 24, zIndex: 4 });
-      aLbl.widgetPart = "after-lbl";
-      newChildren.push(bImg, aImg, bLbl, aLbl);
+      const halfW = Math.max(100, Math.round((innerW - 8) / 2));
+      const groupH = Math.max(160, (container.height || spec.height || 220) - 16);
+      newChildren.push(createWidgetSubGroup(container, {
+        name: "Before",
+        width: halfW,
+        height: groupH,
+        zIndex: 1,
+        sizing: { widthMode: "fill", heightMode: "fixed" },
+        widgetPart: "ba-before"
+      }, (grp) => [
+        makeLeafChildForOwner(grp, "image", { name: "Before Image", src: spec.beforeSrc || "", alt: spec.beforeLabel || "Before" }, { width: Math.max(80, grp.width - 16), height: Math.max(96, groupH - 46), zIndex: 1, widgetPart: "ba-img", sizing: { widthMode: "fill", heightMode: "fixed" } }),
+        makeLeafChildForOwner(grp, "text", { name: "Before Label", text: spec.beforeLabel || "Before", fontSize: 12, fontWeight: "600" }, { width: Math.max(80, grp.width - 16), height: 22, zIndex: 2, widgetPart: "ba-label", sizing: { widthMode: "fill", heightMode: "fixed" } })
+      ]));
+      newChildren.push(createWidgetSubGroup(container, {
+        name: "After",
+        width: halfW,
+        height: groupH,
+        zIndex: 2,
+        sizing: { widthMode: "fill", heightMode: "fixed" },
+        widgetPart: "ba-after"
+      }, (grp) => [
+        makeLeafChildForOwner(grp, "image", { name: "After Image", src: spec.afterSrc || "", alt: spec.afterLabel || "After" }, { width: Math.max(80, grp.width - 16), height: Math.max(96, groupH - 46), zIndex: 1, widgetPart: "ba-img", sizing: { widthMode: "fill", heightMode: "fixed" } }),
+        makeLeafChildForOwner(grp, "text", { name: "After Label", text: spec.afterLabel || "After", fontSize: 12, fontWeight: "600" }, { width: Math.max(80, grp.width - 16), height: 22, zIndex: 2, widgetPart: "ba-label", sizing: { widthMode: "fill", heightMode: "fixed" } })
+      ]));
     } else if (type === "carousel") {
       const slides = Array.isArray(spec.slides) && spec.slides.length
         ? spec.slides
-        : [{ src: "", title: "Slide 1", caption: "" }];
+        : [{ src: "", title: "Slide 1", caption: "First slide" }, { src: "", title: "Slide 2", caption: "Second slide" }];
       slides.forEach((s, idx) => {
-        const sImg = makeChild("image", {
-          name: `Slide ${idx + 1} Image`,
-          src: s.src || "",
-          alt: s.title || `Slide ${idx + 1}`
-        }, { width: innerW, height: 128, zIndex: newChildren.length + 1, sizing: { widthMode: "fill", heightMode: "fixed" } });
-        sImg.widgetPart = "slide-img";
-        const sTitle = makeChild("heading", {
-          name: `Slide ${idx + 1} Title`,
-          text: s.title || `Slide ${idx + 1}`,
-          fontSize: 15,
-          fontWeight: "700",
-          color: spec.color || "#ffffff"
-        }, { width: innerW, height: 26, zIndex: newChildren.length + 2, sizing: { widthMode: "fill", heightMode: "fixed" } });
-        sTitle.widgetPart = "slide-title";
-        newChildren.push(sImg, sTitle);
-        if (s.caption) {
-          const sCap = makeChild("text", {
-            name: `Slide ${idx + 1} Caption`,
-            text: s.caption,
-            fontSize: 12,
-            color: spec.color || "#e4e4e7"
-          }, { width: innerW, height: 24, zIndex: newChildren.length + 3, sizing: { widthMode: "fill", heightMode: "fixed" } });
-          sCap.widgetPart = "slide-caption";
-          newChildren.push(sCap);
-        }
+        newChildren.push(createWidgetItemGroup(container, "carousel", idx + 1, { src: s.src, title: s.title, caption: s.caption, color: spec.color }));
       });
     } else if (type === "product") {
       container.widgetMeta = {
         title: spec.title || "Signed Art Print",
         price: Number(spec.price ?? 48),
         currency: spec.currency || "$",
-        variants: Array.isArray(spec.variants) ? [...spec.variants] : ["8×10", "12×16"],
         checkoutUrl: spec.checkoutUrl || ""
       };
-      const pImg = makeChild("image", {
+      const variants = Array.isArray(spec.variants) && spec.variants.length ? [...spec.variants] : ["8×10", "12×16", "18×24"];
+      newChildren.push(makeChild("image", {
         name: "Product Photo",
         src: spec.src || "",
         alt: spec.title || "Product"
-      }, { width: innerW, height: 150, zIndex: 1, sizing: { widthMode: "fill", heightMode: "fixed" } });
-      pImg.widgetPart = "product-img";
-      const pTitle = makeChild("heading", {
+      }, { width: innerW, height: 144, zIndex: 1, sizing: { widthMode: "fill", heightMode: "fixed" }, widgetPart: "product-img" }));
+      newChildren.push(makeChild("heading", {
         name: "Product Title",
         text: spec.title || "Signed Art Print",
         fontSize: 15,
         fontWeight: "700",
         color: spec.color || "#18181b"
-      }, { width: innerW, height: 26, zIndex: 2, sizing: { widthMode: "fill", heightMode: "fixed" } });
-      pTitle.widgetPart = "product-title";
-      const pPrice = makeChild("text", {
+      }, { width: innerW, height: 26, zIndex: 2, sizing: { widthMode: "fill", heightMode: "fixed" }, widgetPart: "product-title" }));
+      newChildren.push(makeChild("text", {
         name: "Product Price",
         text: `${spec.currency || "$"}${Number(spec.price ?? 48)}`,
         fontSize: 14,
         fontWeight: "600",
         color: spec.color || "#18181b"
-      }, { width: innerW, height: 24, zIndex: 3, sizing: { widthMode: "fill", heightMode: "fixed" } });
-      pPrice.widgetPart = "product-price";
-      const pBtn = makeChild("button", {
+      }, { width: innerW, height: 22, zIndex: 3, sizing: { widthMode: "fill", heightMode: "fixed" }, widgetPart: "product-price" }));
+      newChildren.push(makeChild("select", {
+        name: "Product Variants",
+        text: variants[0] || "Standard",
+        options: variants
+      }, { width: innerW, height: 34, zIndex: 4, sizing: { widthMode: "fill", heightMode: "fixed" }, widgetPart: "product-variant" }));
+      newChildren.push(makeChild("button", {
         name: "Add to Bag Button",
         text: "Add to Bag",
         fill: state.fgColor,
         color: "#ffffff",
         radius: 6
-      }, { width: innerW, height: 36, zIndex: 4, sizing: { widthMode: "fill", heightMode: "fixed" } });
-      pBtn.widgetPart = "product-btn";
-      newChildren.push(pImg, pTitle, pPrice, pBtn);
+      }, { width: innerW, height: 36, zIndex: 5, sizing: { widthMode: "fill", heightMode: "fixed" }, widgetPart: "product-btn" }));
+    } else if (type === "tabs") {
+      newChildren.push(
+        createWidgetItemGroup(container, "tabs", 1, { title: "Overview", body: "Switch cleanly between Tab 1 and Tab 2 panels." }),
+        createWidgetItemGroup(container, "tabs", 2, { title: "Details", body: "Edit or add child Acorns inside any Tab sub-group." })
+      );
+    } else if (type === "pricing") {
+      layout = { mode: "flex-row", padding: 12, gap: 12, alignItems: "stretch", justifyContent: "space-between", gridCols: 3 };
+      newChildren.push(
+        createWidgetItemGroup(container, "pricing", 1),
+        createWidgetItemGroup(container, "pricing", 2),
+        createWidgetItemGroup(container, "pricing", 3)
+      );
+    } else if (type === "testimonials") {
+      layout = { mode: "flex-row", padding: 12, gap: 12, alignItems: "stretch", justifyContent: "space-between", gridCols: 2 };
+      newChildren.push(
+        createWidgetItemGroup(container, "testimonials", 1, { author: "Maya Lin", quote: "Fastest static site builder we have ever used." }),
+        createWidgetItemGroup(container, "testimonials", 2, { author: "Jordan Rivera", quote: "Zero backend headaches and clean responsive CSS!" })
+      );
+    } else if (type === "countdown") {
+      layout = { mode: "flex-row", padding: 12, gap: 10, alignItems: "center", justifyContent: "space-between", gridCols: 4 };
+      const defTarget = spec.targetDate || new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 16);
+      container.widgetMeta = { targetDate: defTarget };
+      const unitW = Math.max(64, Math.round((innerW - 30) / 4));
+      ["Days", "Hours", "Minutes", "Seconds"].forEach((unit, idx) => {
+        newChildren.push(createWidgetSubGroup(container, {
+          name: unit,
+          width: unitW,
+          height: 84,
+          zIndex: idx + 1,
+          fill: "#1e293b",
+          radius: 8,
+          sizing: { widthMode: "fill", heightMode: "fixed" },
+          widgetPart: "countdown-unit"
+        }, (grp) => [
+          makeLeafChildForOwner(grp, "heading", { name: `${unit} Value`, text: "00", fontSize: 26, fontWeight: "700", color: "#ffffff", textAlign: "center" }, { width: Math.max(48, grp.width - 16), height: 34, zIndex: 1, widgetPart: "cd-val", sizing: { widthMode: "fill", heightMode: "fixed" } }),
+          makeLeafChildForOwner(grp, "text", { name: `${unit} Label`, text: unit, fontSize: 11, fontWeight: "600", color: "#94a3b8", textAlign: "center" }, { width: Math.max(48, grp.width - 16), height: 20, zIndex: 2, widgetPart: "cd-lbl", sizing: { widthMode: "fill", heightMode: "fixed" } })
+        ]));
+      });
+    } else if (type === "alert") {
+      layout = { mode: "flex-row", padding: 12, gap: 10, alignItems: "center", justifyContent: "space-between", gridCols: 2 };
+      newChildren.push(makeChild("text", {
+        name: "Alert Badge",
+        text: "**NEW**",
+        fontSize: 11,
+        fontWeight: "700",
+        color: state.fgColor
+      }, { width: 52, height: 22, zIndex: 1, widgetPart: "alert-badge" }));
+      newChildren.push(makeChild("heading", {
+        name: "Alert Title",
+        text: "Limited Release Available",
+        fontSize: 15,
+        fontWeight: "700",
+        color: spec.color || "#1e3a8a"
+      }, { width: 180, height: 24, zIndex: 2, widgetPart: "alert-title" }));
+      newChildren.push(makeChild("text", {
+        name: "Alert Message",
+        text: "Save 20% this week on studio prints.",
+        fontSize: 13,
+        color: spec.color || "#1e40af"
+      }, { width: 196, height: 22, zIndex: 3, widgetPart: "alert-body" }));
+      newChildren.push(makeChild("button", {
+        name: "Dismiss Alert",
+        text: "×",
+        fill: "transparent",
+        color: spec.color || "#1e3a8a",
+        radius: 6,
+        onClickAction: "dismiss-parent"
+      }, { width: 32, height: 32, zIndex: 4, widgetPart: "alert-close" }));
     }
 
     container.type = "group";
@@ -918,6 +1089,86 @@ export function createStudioState(initialProject = null, onChange = null) {
     reflowContainerChildren(container);
     newChildren.forEach(syncLeafChildSize);
     return container;
+  }
+
+  function appendCompositeItem(containerOrId) {
+    const container = typeof containerOrId === "string" ? findLayerById(containerOrId) : containerOrId;
+    if (!container || container.type !== "group" || isLeafAcorn(container)) return null;
+    const role = container.widgetRole;
+    if (!["carousel", "accordion", "tabs", "pricing", "testimonials"].includes(role)) return null;
+    container.children = container.children || [];
+    const nextIdx = container.children.length + 1;
+    const child = createWidgetItemGroup(container, role, nextIdx);
+    if (!child) return null;
+    container.children.push(child);
+    reflowContainerChildren(container);
+    syncAddAcornToOtherViews(child, container);
+    if (container.syncId) syncComponentInstances(container);
+    if (container.isGlobal) syncGlobalAcornAcrossPages(container);
+    recordHistory(`Added item to ${container.name}`);
+    return child;
+  }
+
+  function setContainerWidgetRole(containerOrId, role) {
+    const container = typeof containerOrId === "string" ? findLayerById(containerOrId) : containerOrId;
+    if (!container || container.type !== "group" || isLeafAcorn(container)) return false;
+    if (role) container.widgetRole = role;
+    else delete container.widgetRole;
+    if (role === "countdown" && !container.widgetMeta?.targetDate) {
+      container.widgetMeta = {
+        ...(container.widgetMeta || {}),
+        targetDate: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 16)
+      };
+    }
+    syncNonLayoutToOtherViews(container);
+    if (container.syncId) syncComponentInstances(container);
+    if (container.isGlobal) syncGlobalAcornAcrossPages(container);
+    recordHistory(`Set ${container.name} role to ${role || "Standard Container"}`);
+    return true;
+  }
+
+  function getGuides(vpKey = state.currentViewport) {
+    const guides = ensureRootGuides(project.root);
+    return guides[vpKey] || { h: [], v: [] };
+  }
+
+  function addGuide(axis, pos, vpKey = state.currentViewport) {
+    if (axis !== "h" && axis !== "v") return false;
+    const g = getGuides(vpKey);
+    const val = Math.max(0, Math.round(Number(pos) || 0));
+    if (!g[axis].includes(val)) {
+      g[axis].push(val);
+      g[axis].sort((a, b) => a - b);
+    }
+    notify("guides");
+    return true;
+  }
+
+  function updateGuide(axis, index, pos, vpKey = state.currentViewport) {
+    if (axis !== "h" && axis !== "v") return false;
+    const g = getGuides(vpKey);
+    if (index < 0 || index >= g[axis].length) return false;
+    g[axis][index] = Math.max(0, Math.round(Number(pos) || 0));
+    g[axis] = [...new Set(g[axis])].sort((a, b) => a - b);
+    notify("guides");
+    return true;
+  }
+
+  function removeGuide(axis, index, vpKey = state.currentViewport) {
+    if (axis !== "h" && axis !== "v") return false;
+    const g = getGuides(vpKey);
+    if (index < 0 || index >= g[axis].length) return false;
+    g[axis].splice(index, 1);
+    notify("guides");
+    return true;
+  }
+
+  function clearAllGuides(vpKey = state.currentViewport) {
+    const g = getGuides(vpKey);
+    g.h = [];
+    g.v = [];
+    notify("guides");
+    return true;
   }
 
   function addHtmlElementAcorn(type, opts = {}) {
@@ -1619,7 +1870,14 @@ export function createStudioState(initialProject = null, onChange = null) {
     loadProject,
     addHtmlElementAcorn,
     addAcornInsideContainer,
+    appendCompositeItem,
+    setContainerWidgetRole,
     convertAcornToEditableContainer,
+    getGuides,
+    addGuide,
+    updateGuide,
+    removeGuide,
+    clearAllGuides,
     addBlankContainerAcorn,
     addUploadedOrPastedImage,
     nudgeSelectedBy,

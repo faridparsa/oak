@@ -6,6 +6,13 @@ Meaningful changes only. Keep entries chronological; do not rewrite old history.
 
 ## 2026-12-04
 
+### Added (FEATURE-009)
+- Refactored repetitive composite widgets (`carousel`, `accordion`, `beforeafter`) in `src/core/state.js`, `src/compiler/previewBuilder.js`, and `src/compiler/staticExporter.js` to use nested item Container sub-groups across all 4 `VIEW`s, and replaced implicit variant arrays inside `product` with a real editable `<select>` child Acorn.
+- Added in-app contextual role guides (`WIDGET_ROLE_GUIDE`), `appendCompositeItem()` (`+ Add Slide/Item/Tab/Tier/Testimonial` buttons in Inspector & `contextBar.js`), Container **Behavior / Widget Role** reassignment (`setContainerWidgetRole()`), multi-option `<select>` Dropdown Options editor, and `button.onClickAction` (`none`, `navigate`, `toggle-theme`, `submit-form`, `dismiss-parent`).
+- Added 5 new composite widgets (`tabs`, `pricing`, `testimonials`, `countdown`, `alert`) across `src/core/constants.js`, `src/index.html` `#fly-widgets`, `src/ui/leftPanel.js`, `src/core/state.js`, `src/ui/inspector.js`, `src/compiler/previewBuilder.js`, and `src/compiler/staticExporter.js` (including countdown `targetDate` & live interval tick).
+- Added `showViewContextMenu()` on empty canvas space (Grid, Snap, Ruler, Clear All Guides, View Properties) and `showGuideContextMenu()` (`src/ui/contextMenu.js`), plus interactive `#ruler-top` / `#ruler-left` horizontal & vertical guideline creation, dragging, deletion, live readout, smart snapping via `computeSmartGuides()`, and cross-page per-`VIEW` persistence in `root.guidesByView` (`src/core/schema.js`, `src/core/oakFile.js`, `src/ui/canvasStage.js`, `src/styles/studio.css`).
+- Added `tests/feature-009-nested-widgets-rulers-view.test.js` (`47/47` total tests passing; all `src/**/*.js`, preview `<script>`, and static export `<script>` syntax checks verified).
+
 ### Added (FEATURE-008)
 - Switched `addHtmlElementAcorn()` and `addNavPreset()` (`src/core/state.js`) to create `nav`, `accordion`, `beforeafter`, `carousel`, and `product` directly as editable Container Acorns (`type: "group"`, `widgetRole`, `isLeafAcorn === false`) pre-populated with real editable child Acorns across all 4 `VIEW`s, with `addAcornInsideContainer()` support and full backwards compatibility for legacy 1:1 Leaf composite Acorns; updated `previewBuilder.js` and `staticExporter.js` to preserve full interactive runtime behavior on `widgetRole` Containers.
 - Added `showPageContextMenu()` (`src/ui/contextMenu.js`) on Site Map `PAGE` cards (`src/ui/canvasStage.js`) with `Open Page`, `Rename Page`, `Duplicate Page`, `Set as Home Page` (`setHomePageAcorn`), `Copy Page Style` / `Paste Page Style`, `Export Page HTML` (`getPageFilename`), and `Delete Page`.

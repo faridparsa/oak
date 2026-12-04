@@ -1,4 +1,5 @@
 import {
+  BUTTON_ON_CLICK_ACTIONS,
   BUTTON_VARIANTS,
   COMPOSITE_EDITABLE_TYPES,
   DEFAULT_CHILD_SIZING,
@@ -6,10 +7,13 @@ import {
   DEFAULT_VIEW_HEIGHT,
   MEDIA_SRC_TYPES,
   PLACEHOLDER_INPUT_TYPES,
+  REPETITIVE_WIDGET_ADD_LABELS,
   TABLE_THEMES,
   TEXT_PROP_TYPES,
   UNIT_MODES,
-  VIEWPORTS
+  VIEWPORTS,
+  WIDGET_ROLE_GUIDE,
+  WIDGET_ROLE_LABELS
 } from "../core/constants.js";
 import {
   ensurePageMetadata,
@@ -404,6 +408,7 @@ export function renderInspector(studio, layer, onRender) {
       </div>`;
   }
   if (htmlTarget.type === "button") {
+    const curAct = htmlTarget.onClickAction || "none";
     attrsHtml += `
       <div class="prop-grid">
         <div class="prop-field">
@@ -415,6 +420,22 @@ export function renderInspector(studio, layer, onRender) {
         <div class="prop-field">
           <label>Icon Prefix</label>
           <input id="insp-btn-icon" value="${escapeHtml(htmlTarget.icon || "")}" placeholder="e.g. ✦">
+        </div>
+        <div class="prop-field" style="grid-column:span 2;">
+          <label>On Click Behavior</label>
+          <select id="insp-btn-action">
+            ${BUTTON_ON_CLICK_ACTIONS.map(a => `<option value="${a.id}" ${curAct === a.id ? "selected" : ""}>${escapeHtml(a.label)}</option>`).join("")}
+          </select>
+        </div>
+      </div>`;
+  }
+  if (htmlTarget.type === "select") {
+    const optsText = (htmlTarget.options || ["Option 1", "Option 2", "Option 3"]).join("\n");
+    attrsHtml += `
+      <div class="prop-grid">
+        <div class="prop-field" style="grid-column:span 2;">
+          <label>Dropdown Options (one per line or comma separated)</label>
+          <textarea id="insp-sel-opts" rows="3">${escapeHtml(optsText)}</textarea>
         </div>
       </div>`;
   }
@@ -534,8 +555,20 @@ export function renderInspector(studio, layer, onRender) {
       </div>`;
   }
   if (isContainer) {
+    const role = layer.widgetRole || "";
+    const roleGuide = WIDGET_ROLE_GUIDE[role] || "";
+    const addLabel = REPETITIVE_WIDGET_ADD_LABELS[role] || "";
     attrsHtml += `
       <div class="prop-grid" style="padding-top:6px;border-top:1px solid var(--border);">
+        <div class="prop-field" style="grid-column:span 2;">
+          <label>Container Behavior / Widget Role</label>
+          <select id="insp-widget-role">
+            ${Object.entries(WIDGET_ROLE_LABELS).map(([k, lbl]) => `<option value="${k}" ${role === k ? "selected" : ""}>${escapeHtml(lbl)}</option>`).join("")}
+          </select>
+        </div>
+        ${roleGuide ? `<div class="insp-widget-guide" style="grid-column:span 2;">${escapeHtml(roleGuide)}</div>` : ""}
+        ${addLabel ? `<div style="grid-column:span 2;"><button type="button" class="btn btn-primary" id="insp-add-widget-item" style="width:100%;">${escapeHtml(addLabel)}</button></div>` : ""}
+        ${role === "countdown" ? `<div class="prop-field" style="grid-column:span 2;"><label>Countdown Target Date/Time</label><input id="insp-cd-target" type="datetime-local" value="${escapeHtml((layer.targetDate || "2027-01-01T00:00").slice(0, 16))}"></div>` : ""}
         ${renderImageField({ id: "insp-cont-bg", label: "Container Background Image", value: layer.backgroundImage || "" })}
         <div class="prop-field"><label>Form Action URL</label><input id="insp-form-action" value="${escapeHtml(layer.formAction || "")}" placeholder="Leave empty for inline handler"></div>
         <div class="prop-field">
@@ -769,6 +802,12 @@ export function renderInspector(studio, layer, onRender) {
   }
 
   if (isContainer) {
+    const roleEl = box.querySelector("#insp-widget-role");
+    if (roleEl) roleEl.onchange = (e) => { studio.setContainerWidgetRole(layer.id, e.target.value); onRender(); };
+    const addWidgetBtn = box.querySelector("#insp-add-widget-item");
+    if (addWidgetBtn) addWidgetBtn.onclick = () => { studio.appendCompositeItem(layer.id); onRender(); };
+    const cdTarget = box.querySelector("#insp-cd-target");
+    if (cdTarget) cdTarget.oninput = (e) => updateProp("targetDate", e.target.value, true);
     bindImageField(box, "insp-cont-bg", `${layer.name} Background`, (val, _, skipSelf) => {
       studio.updateAcornProp(layer, "backgroundImage", val);
       onRender({ skipInspector: skipSelf });
@@ -777,6 +816,18 @@ export function renderInspector(studio, layer, onRender) {
 
   bindHtml("#insp-btn-variant", "buttonVariant", v => v, "onchange");
   bindHtml("#insp-btn-icon", "icon");
+  bindHtml("#insp-btn-action", "onClickAction", v => v, "onchange");
+  const selOpts = box.querySelector("#insp-sel-opts");
+  if (selOpts) {
+    selOpts.oninput = (e) => {
+      const parsed = e.target.value
+        .split(/\r?\n/)
+        .flatMap(line => line.includes(",") ? line.split(",") : [line])
+        .map(s => s.trim())
+        .filter(Boolean);
+      updateHtmlProp("options", parsed.length ? parsed : ["Option 1"], true);
+    };
+  }
   bindHtml("#insp-attr-href", "href");
   bindHtml("#insp-attr-target", "target", v => v, "onchange");
   bindHtml("#insp-attr-dl", "downloadUrl");

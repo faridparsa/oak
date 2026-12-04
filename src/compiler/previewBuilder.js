@@ -327,6 +327,19 @@ export function buildPreviewTabHtml(project, startPageId = null) {
         }
         const visKids = (node.children || []).filter(c => c.visible !== false).sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
         const getChildEl = (c) => (c.children && c.children.length === 1 && c.children[0].type !== "group") ? c.children[0] : c;
+        const isSubGroup = (c) => Boolean(c && c.type === "group" && c.children && !(c.children.length === 1 && c.children[0].type !== "group"));
+        const collectGroupLeaves = (grp) => {
+          const out = [];
+          const walkGrp = (list) => {
+            for (const c of list || []) {
+              if (c.visible === false) continue;
+              if (isSubGroup(c)) walkGrp(c.children);
+              else out.push({ wrapper: c, el: getChildEl(c) });
+            }
+          };
+          walkGrp(grp.children || []);
+          return out;
+        };
 
         if (node.widgetRole === "nav" && !(visKids.length === 1 && getChildEl(visKids[0]).type !== "group")) {
           const menus = DATA.navigation?.menus || [];
@@ -370,27 +383,63 @@ export function buildPreviewTabHtml(project, startPageId = null) {
           el.style.borderRadius = (node.radius ?? 8) + "px";
           el.style.padding = "8px 12px";
           el.style.overflow = "auto";
-          for (let i = 0; i < visKids.length; i += 2) {
-            const tChild = getChildEl(visKids[i]);
-            const bChild = visKids[i + 1] ? getChildEl(visKids[i + 1]) : null;
-            const det = document.createElement("details");
-            det.className = "oak-acc-item";
-            det.style.cssText = "border-bottom:1px solid var(--oak-border);padding:6px 0;";
-            det.innerHTML = '<summary style="cursor:pointer;font-weight:600;font-size:13px;">' + escapeHtml(tChild.text || visKids[i].name) + '</summary><p style="margin:6px 0 0;font-size:12px;opacity:0.85;">' + escapeHtml(bChild ? (bChild.text || "") : "") + '</p>';
-            el.appendChild(det);
+          const subGroups = visKids.filter(isSubGroup);
+          if (subGroups.length > 0) {
+            subGroups.forEach(ig => {
+              const det = document.createElement("details");
+              det.className = "oak-acc-item";
+              det.style.cssText = "border-bottom:1px solid var(--oak-border);padding:6px 0;";
+              const kids = (ig.children || []).filter(c => c.visible !== false).sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+              const sumIdx = kids.findIndex(c => ["heading", "button", "text"].includes(getChildEl(c).type));
+              const sumNode = sumIdx >= 0 ? kids[sumIdx] : null;
+              const sumEl = sumNode ? getChildEl(sumNode) : null;
+              const sum = document.createElement("summary");
+              sum.style.cssText = "cursor:pointer;font-weight:600;font-size:13px;";
+              sum.textContent = sumEl?.text || ig.name || "Accordion Item";
+              det.appendChild(sum);
+              const bodyWrap = document.createElement("div");
+              bodyWrap.style.cssText = "margin-top:6px;display:flex;flex-direction:column;gap:6px;";
+              kids.filter((_, ki) => ki !== sumIdx).forEach(k => {
+                const kDom = buildNode(k, { x: 0, y: 0, width: Math.max(80, box.width - 28), height: k.height || 32 }, 1, pageW, true, "flex-col");
+                if (kDom) bodyWrap.appendChild(kDom);
+              });
+              det.appendChild(bodyWrap);
+              el.appendChild(det);
+            });
+          } else {
+            for (let i = 0; i < visKids.length; i += 2) {
+              const tChild = getChildEl(visKids[i]);
+              const bChild = visKids[i + 1] ? getChildEl(visKids[i + 1]) : null;
+              const det = document.createElement("details");
+              det.className = "oak-acc-item";
+              det.style.cssText = "border-bottom:1px solid var(--oak-border);padding:6px 0;";
+              det.innerHTML = '<summary style="cursor:pointer;font-weight:600;font-size:13px;">' + escapeHtml(tChild.text || visKids[i].name) + '</summary><p style="margin:6px 0 0;font-size:12px;opacity:0.85;">' + escapeHtml(bChild ? (bChild.text || "") : "") + '</p>';
+              el.appendChild(det);
+            }
           }
         } else if (node.widgetRole === "beforeafter" && visKids.length >= 2) {
-          const bImg = getChildEl(visKids[0]);
-          const aImg = getChildEl(visKids[1]);
-          const bLbl = visKids[2] ? getChildEl(visKids[2]) : null;
-          const aLbl = visKids[3] ? getChildEl(visKids[3]) : null;
+          const subGroups = visKids.filter(isSubGroup);
+          let bImg = null, aImg = null, bLbl = null, aLbl = null;
+          if (subGroups.length >= 2) {
+            const g0 = collectGroupLeaves(subGroups[0]);
+            const g1 = collectGroupLeaves(subGroups[1]);
+            bImg = g0.find(x => x.el.type === "image")?.el || null;
+            bLbl = g0.find(x => x.el.type === "text" || x.el.type === "heading")?.el || null;
+            aImg = g1.find(x => x.el.type === "image")?.el || null;
+            aLbl = g1.find(x => x.el.type === "text" || x.el.type === "heading")?.el || null;
+          } else {
+            bImg = getChildEl(visKids[0]);
+            aImg = getChildEl(visKids[1]);
+            bLbl = visKids[2] ? getChildEl(visKids[2]) : null;
+            aLbl = visKids[3] ? getChildEl(visKids[3]) : null;
+          }
           el.classList.add("oak-beforeafter");
           el.style.borderRadius = (node.radius ?? 8) + "px";
           el.style.overflow = "hidden";
           el.style.border = "1px solid var(--oak-border)";
           el.innerHTML = '<div style="position:relative;width:100%;height:100%;">' +
-            '<div style="position:absolute;inset:0;background:url(\\'' + escapeHtml(aImg.src || "") + '\\') center/cover no-repeat;"></div>' +
-            '<div class="oak-ba-clip" style="position:absolute;inset:0 50% 0 0;background:url(\\'' + escapeHtml(bImg.src || "") + '\\') center/cover no-repeat;border-right:2px solid #fff;"></div>' +
+            '<div style="position:absolute;inset:0;background:url(\\'' + escapeHtml(aImg?.src || "") + '\\') center/cover no-repeat;"></div>' +
+            '<div class="oak-ba-clip" style="position:absolute;inset:0 50% 0 0;background:url(\\'' + escapeHtml(bImg?.src || "") + '\\') center/cover no-repeat;border-right:2px solid #fff;"></div>' +
             '<input type="range" min="0" max="100" value="50" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0;" />' +
             '<span style="position:absolute;left:8px;top:8px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;padding:2px 6px;border-radius:4px;pointer-events:none;">' + escapeHtml(bLbl?.text || "Before") + '</span>' +
             '<span style="position:absolute;right:8px;top:8px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;padding:2px 6px;border-radius:4px;pointer-events:none;">' + escapeHtml(aLbl?.text || "After") + '</span>' +
@@ -398,15 +447,31 @@ export function buildPreviewTabHtml(project, startPageId = null) {
           const rng = el.querySelector("input[type=range]");
           const clip = el.querySelector(".oak-ba-clip");
           rng.oninput = () => { clip.style.inset = "0 " + (100 - Number(rng.value)) + "% 0 0"; };
-        } else if (node.widgetRole === "carousel" && visKids.length >= 2) {
-          const imgs = visKids.filter(c => getChildEl(c).type === "image");
-          const titles = visKids.filter(c => getChildEl(c).type === "heading");
-          const caps = visKids.filter(c => getChildEl(c).type === "text");
-          const slides = (imgs.length ? imgs : [visKids[0]]).map((im, idx) => ({
-            src: getChildEl(im).src || "",
-            title: titles[idx] ? getChildEl(titles[idx]).text : im.name,
-            caption: caps[idx] ? getChildEl(caps[idx]).text : ""
-          }));
+        } else if (node.widgetRole === "carousel" && visKids.length >= 1) {
+          const subGroups = visKids.filter(isSubGroup);
+          let slides = [];
+          if (subGroups.length > 0) {
+            slides = subGroups.map(sg => {
+              const leaves = collectGroupLeaves(sg);
+              const im = leaves.find(x => x.el.type === "image");
+              const hd = leaves.find(x => x.el.type === "heading");
+              const tx = leaves.find(x => x.el.type === "text");
+              return {
+                src: im ? (im.el.src || "") : "",
+                title: hd ? (hd.el.text || "") : (sg.name || "Slide"),
+                caption: tx ? (tx.el.text || "") : ""
+              };
+            });
+          } else {
+            const imgs = visKids.filter(c => getChildEl(c).type === "image");
+            const titles = visKids.filter(c => getChildEl(c).type === "heading");
+            const caps = visKids.filter(c => getChildEl(c).type === "text");
+            slides = (imgs.length ? imgs : [visKids[0]]).map((im, idx) => ({
+              src: getChildEl(im).src || "",
+              title: titles[idx] ? getChildEl(titles[idx]).text : im.name,
+              caption: caps[idx] ? getChildEl(caps[idx]).text : ""
+            }));
+          }
           let cur = 0;
           el.classList.add("oak-carousel");
           el.style.borderRadius = (node.radius ?? 10) + "px";
@@ -414,7 +479,7 @@ export function buildPreviewTabHtml(project, startPageId = null) {
           el.style.background = node.fill || "#18181b";
           el.style.color = "#ffffff";
           const renderSlide = () => {
-            const s = slides[cur];
+            const s = slides[cur] || { src: "", title: "", caption: "" };
             el.innerHTML = '<div style="width:100%;height:100%;background:url(\\'' + escapeHtml(s.src || "") + '\\') center/cover no-repeat;position:relative;display:flex;align-items:flex-end;">' +
               '<div style="width:100%;background:linear-gradient(transparent,rgba(0,0,0,0.75));padding:12px;"><strong>' + escapeHtml(s.title || "") + '</strong><div style="font-size:11.5px;opacity:0.85;">' + escapeHtml(s.caption || "") + '</div></div>' +
               '<button type="button" class="c-prev" style="position:absolute;left:8px;top:50%;transform:translateY(-50%);background:rgba(0,0,0,0.55);color:#fff;border:none;border-radius:50%;width:32px;height:32px;cursor:pointer;">‹</button>' +
@@ -426,14 +491,18 @@ export function buildPreviewTabHtml(project, startPageId = null) {
           renderSlide();
         } else if (node.widgetRole === "product" && visKids.length >= 2) {
           const meta = node.widgetMeta || {};
-          const imgCh = visKids.find(c => getChildEl(c).type === "image");
-          const titleCh = visKids.find(c => getChildEl(c).type === "heading");
-          const priceCh = visKids.find(c => getChildEl(c).type === "text");
-          const btnCh = visKids.find(c => getChildEl(c).type === "button");
-          const pTitle = (titleCh ? getChildEl(titleCh).text : meta.title) || "Product";
-          const pPrice = priceCh ? parseFloat(String(getChildEl(priceCh).text || meta.price || 0).replace(/[^0-9.]/g, "")) : Number(meta.price ?? 48);
+          const leaves = collectGroupLeaves(node);
+          const imgCh = leaves.find(x => x.el.type === "image");
+          const titleCh = leaves.find(x => x.el.type === "heading");
+          const priceCh = leaves.find(x => x.el.type === "text");
+          const selCh = leaves.find(x => x.el.type === "select");
+          const btnCh = leaves.find(x => x.el.type === "button");
+          const pTitle = (titleCh ? titleCh.el.text : meta.title) || "Product";
+          const pPrice = priceCh ? parseFloat(String(priceCh.el.text || meta.price || 0).replace(/[^0-9.]/g, "")) : Number(meta.price ?? 48);
           const pCurr = meta.currency || "$";
-          const variants = Array.isArray(meta.variants) ? meta.variants : [];
+          const variants = (selCh && Array.isArray(selCh.el.options) && selCh.el.options.length)
+            ? selCh.el.options
+            : (Array.isArray(meta.variants) ? meta.variants : []);
           el.classList.add("oak-product");
           el.style.background = node.fill || "var(--oak-bg)";
           el.style.border = "1px solid var(--oak-border)";
@@ -441,11 +510,11 @@ export function buildPreviewTabHtml(project, startPageId = null) {
           el.style.overflow = "hidden";
           el.style.display = "flex";
           el.style.flexDirection = "column";
-          el.innerHTML = '<div style="flex:1;min-height:110px;background:url(\\'' + escapeHtml(imgCh ? getChildEl(imgCh).src : "") + '\\') center/cover no-repeat;"></div>' +
+          el.innerHTML = '<div style="flex:1;min-height:110px;background:url(\\'' + escapeHtml(imgCh ? imgCh.el.src : "") + '\\') center/cover no-repeat;"></div>' +
             '<div style="padding:10px;display:flex;flex-direction:column;gap:6px;">' +
             '<div style="display:flex;justify-content:space-between;font-weight:700;font-size:13px;"><span>' + escapeHtml(pTitle) + '</span><span>' + escapeHtml(pCurr) + (Number.isFinite(pPrice) ? pPrice : 0) + '</span></div>' +
             (variants.length ? '<select class="p-var" style="padding:4px 6px;border:1px solid var(--oak-border);border-radius:4px;font-size:11.5px;">' + variants.map(v => '<option>' + escapeHtml(v) + '</option>').join("") + '</select>' : '') +
-            '<button type="button" class="p-add" style="background:#2563eb;color:#fff;border:none;padding:7px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;">' + escapeHtml(btnCh ? getChildEl(btnCh).text : "Add to Bag") + '</button>' +
+            '<button type="button" class="p-add" style="background:#2563eb;color:#fff;border:none;padding:7px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;">' + escapeHtml(btnCh ? btnCh.el.text : "Add to Bag") + '</button>' +
             '</div>';
           el.querySelector(".p-add").onclick = (ev) => {
             ev.stopPropagation();
@@ -458,6 +527,117 @@ export function buildPreviewTabHtml(project, startPageId = null) {
             document.getElementById("oak-drawer-backdrop").classList.add("open");
             document.getElementById("oak-bag-drawer").classList.add("open");
           };
+        } else if (node.widgetRole === "tabs" && visKids.length >= 1) {
+          const tabGroups = visKids.filter(isSubGroup);
+          const tabsData = tabGroups.length > 0
+            ? tabGroups.map((tg, idx) => {
+                const kids = (tg.children || []).filter(c => c.visible !== false).sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+                const hIdx = kids.findIndex(c => ["heading", "button"].includes(getChildEl(c).type));
+                const lbl = hIdx >= 0 ? (getChildEl(kids[hIdx]).text || tg.name) : (tg.name || ("Tab " + (idx + 1)));
+                const bodyKids = hIdx >= 0 ? kids.filter((_, k) => k !== hIdx) : kids;
+                return { label: lbl, bodyKids: bodyKids.length ? bodyKids : kids };
+              })
+            : visKids.map((k, idx) => ({ label: k.name || ("Tab " + (idx + 1)), bodyKids: [k] }));
+          el.classList.add("oak-tabs");
+          el.style.background = node.fill || "var(--oak-bg)";
+          el.style.border = (node.borderWidth || 1) + "px solid " + (node.borderColor || "var(--oak-border)");
+          el.style.borderRadius = (node.radius ?? 8) + "px";
+          el.style.display = "flex";
+          el.style.flexDirection = "column";
+          el.style.overflow = "hidden";
+          const strip = document.createElement("div");
+          strip.setAttribute("role", "tablist");
+          strip.style.cssText = "display:flex;gap:4px;border-bottom:1px solid var(--oak-border);padding:8px 10px;background:var(--oak-surface);flex-wrap:wrap;";
+          const panel = document.createElement("div");
+          panel.setAttribute("role", "tabpanel");
+          panel.style.cssText = "flex:1;padding:12px;display:flex;flex-direction:column;gap:8px;overflow:auto;";
+          let activeTab = 0;
+          const drawTabs = () => {
+            strip.innerHTML = "";
+            panel.innerHTML = "";
+            tabsData.forEach((td, ti) => {
+              const tb = document.createElement("button");
+              tb.type = "button";
+              tb.setAttribute("role", "tab");
+              tb.setAttribute("aria-selected", ti === activeTab ? "true" : "false");
+              tb.textContent = td.label;
+              tb.style.cssText = "border:none;border-radius:6px;padding:6px 12px;font-size:12.5px;font-weight:600;cursor:pointer;background:" + (ti === activeTab ? "#2563eb" : "transparent") + ";color:" + (ti === activeTab ? "#fff" : "var(--oak-fg)") + ";";
+              tb.onclick = (ev) => { ev.stopPropagation(); activeTab = ti; drawTabs(); };
+              strip.appendChild(tb);
+            });
+            (tabsData[activeTab]?.bodyKids || []).forEach(k => {
+              const kd = buildNode(k, { x: 0, y: 0, width: Math.max(80, box.width - 28), height: k.height || 36 }, 1, pageW, true, "flex-col");
+              if (kd) panel.appendChild(kd);
+            });
+          };
+          el.append(strip, panel);
+          drawTabs();
+        } else if ((node.widgetRole === "pricing" || node.widgetRole === "testimonials") && visKids.length >= 1) {
+          el.classList.add(node.widgetRole === "pricing" ? "oak-pricing" : "oak-testimonials");
+          el.style.display = "grid";
+          el.style.gridTemplateColumns = "repeat(auto-fit, minmax(" + (pageW <= 640 ? "220px" : "180px") + ", 1fr))";
+          el.style.gap = ((node.layout?.gap ?? 12)) + "px";
+          el.style.padding = ((node.layout?.padding ?? 12)) + "px";
+          if (node.fill) el.style.background = node.fill;
+          if (node.radius) el.style.borderRadius = node.radius + "px";
+          visKids.forEach(cardNode => {
+            const cardEl = buildNode(cardNode, { x: 0, y: 0, width: cardNode.width || 220, height: cardNode.height || 180 }, 1, pageW, true, "grid");
+            if (cardEl) {
+              cardEl.style.width = "100%";
+              el.appendChild(cardEl);
+            }
+          });
+        } else if (node.widgetRole === "countdown") {
+          el.classList.add("oak-countdown");
+          el.style.background = node.fill || "#09090b";
+          el.style.color = node.color || "#ffffff";
+          el.style.border = (node.borderWidth || 1) + "px solid " + (node.borderColor || "#27272a");
+          el.style.borderRadius = (node.radius ?? 10) + "px";
+          el.style.padding = "14px";
+          el.style.display = "flex";
+          el.style.flexDirection = "column";
+          el.style.justifyContent = "center";
+          el.style.gap = "10px";
+          const targetIso = node.targetDate || "2027-01-01T00:00";
+          const titleLeaf = visKids.map(getChildEl).find(c => c.type === "heading");
+          const unitBoxes = visKids.filter(isSubGroup);
+          const labels = unitBoxes.length >= 4
+            ? unitBoxes.slice(0, 4).map(ug => {
+                const lvs = collectGroupLeaves(ug);
+                return lvs.find(x => x.el.type === "text")?.el?.text || ug.name;
+              })
+            : ["Days", "Hours", "Minutes", "Seconds"];
+          el.innerHTML = (titleLeaf ? '<div style="text-align:center;font-weight:700;font-size:14px;">' + escapeHtml(titleLeaf.text || "") + '</div>' : '') +
+            '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center;">' +
+            labels.map((lb, idx) => '<div style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);border-radius:8px;padding:8px 4px;"><div class="cd-num" data-cd-idx="' + idx + '" style="font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;">00</div><div style="font-size:10px;opacity:0.75;text-transform:uppercase;">' + escapeHtml(lb) + '</div></div>').join("") +
+            '</div>';
+          const nums = el.querySelectorAll(".cd-num");
+          const tick = () => {
+            const diff = Math.max(0, new Date(targetIso).getTime() - Date.now());
+            const vals = [
+              Math.floor(diff / 86400000),
+              Math.floor((diff % 86400000) / 3600000),
+              Math.floor((diff % 3600000) / 60000),
+              Math.floor((diff % 60000) / 1000)
+            ];
+            nums.forEach((n, i) => { n.textContent = String(vals[i] || 0).padStart(2, "0"); });
+          };
+          tick();
+          const timer = setInterval(() => { if (!el.isConnected) clearInterval(timer); else tick(); }, 1000);
+        } else if (node.widgetRole === "alert") {
+          el.classList.add("oak-alert");
+          el.setAttribute("role", "alert");
+          el.style.background = node.fill || "#eff6ff";
+          el.style.border = (node.borderWidth || 1) + "px solid " + (node.borderColor || "#bfdbfe");
+          el.style.borderRadius = (node.radius ?? 8) + "px";
+          const bw = node.width || 480;
+          const bh = node.height || 64;
+          const sx = box.width / bw;
+          const sy = box.height / bh;
+          visKids.forEach(c => {
+            const child = buildNode(c, { x: Math.round((c.x || 0) * sx), y: Math.round((c.y || 0) * sy), width: Math.max(12, Math.round((c.width || 120) * sx)), height: Math.max(4, Math.round((c.height || 32) * sy)) }, sx, pageW, false, "freeform");
+            if (child) el.appendChild(child);
+          });
         } else {
           const layout = node.layout || { mode: "freeform", padding: 12, gap: 12, alignItems: "stretch", justifyContent: "flex-start", gridCols: 2 };
           const isFlowContainer = layout.mode && layout.mode !== "freeform" && !(node.children && node.children.length === 1 && node.children[0].type !== "group");
@@ -589,17 +769,21 @@ export function buildPreviewTabHtml(project, startPageId = null) {
       } else if (node.type === "select") {
         const sel = document.createElement("select");
         sel.style.cssText = "width:100%;height:100%;border:1px solid #cbd5e1;border-radius:" + (node.radius ?? 7) + "px;padding:0 8px;font-size:12px;background:#fff;";
-        const opt = document.createElement("option");
-        opt.textContent = node.text || "Select option...";
-        sel.appendChild(opt);
+        const opts = Array.isArray(node.options) && node.options.length ? node.options : [node.text || "Select option..."];
+        opts.forEach(o => {
+          const opt = document.createElement("option");
+          opt.textContent = o;
+          sel.appendChild(opt);
+        });
         el.appendChild(sel);
       } else if (node.type === "range") {
         el.innerHTML = '<input type="range" style="width:100%;" />';
       } else if (node.type === "button") {
         const variant = node.buttonVariant || "solid";
+        const action = node.onClickAction || "none";
         const baseFill = node.fill || "#2563eb";
         const btn = document.createElement("button");
-        btn.type = variant === "submit" ? "submit" : "button";
+        btn.type = (variant === "submit" || action === "submit-form") ? "submit" : "button";
         const iconSpan = variant === "icon" ? ('<span style="margin-right:6px;">' + escapeHtml(node.icon || "✦") + '</span>') : "";
         btn.innerHTML = iconSpan + escapeHtml(node.text || "Button");
         const bgCol = variant === "outline" || variant === "ghost" ? "transparent" : baseFill;
@@ -609,14 +793,34 @@ export function buildPreviewTabHtml(project, startPageId = null) {
         const brdCss = variant === "outline" ? ("2px solid " + baseFill) : "none";
         const radPx = variant === "pill" ? 999 : (node.radius ?? 8);
         btn.style.cssText = "width:100%;height:100%;border:" + brdCss + ";cursor:pointer;background:" + bgCol + ";color:" + txtCol + ";border-radius:" + radPx + "px;font-size:" + (node.fontSize || 13) + "px;font-weight:" + (node.fontWeight || 600) + ";font-family:inherit;display:flex;align-items:center;justify-content:center;";
-        if (!node.linkTo) {
-          btn.onclick = (e) => {
+        btn.onclick = (e) => {
+          if (action === "toggle-theme") {
+            e.stopPropagation();
+            document.documentElement.classList.toggle("oak-dark");
+            return;
+          }
+          if (action === "dismiss-parent") {
+            e.stopPropagation();
+            const host = el.closest(".oak-alert") || el.parentElement;
+            if (host && host.id !== "pv-stage") host.style.display = "none";
+            return;
+          }
+          if (action === "navigate" && node.linkTo) {
+            e.stopPropagation();
+            renderPage(node.linkTo);
+            return;
+          }
+          if (action === "submit-form" || variant === "submit") {
+            const parentForm = el.closest("form");
+            if (parentForm) return;
+          }
+          if (!node.linkTo) {
             const parentForm = el.closest("form");
             if (parentForm || variant === "submit") return;
             e.stopPropagation();
             showToast("Action triggered!");
-          };
-        }
+          }
+        };
         el.appendChild(btn);
       } else if (node.type === "table") {
         const theme = node.tableTheme || "minimal";

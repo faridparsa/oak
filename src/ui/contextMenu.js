@@ -238,3 +238,63 @@ export function showPageContextMenu(studio, page, clientX, clientY, onRender, ho
 
   mountContextMenu(menu, clientX, clientY);
 }
+
+/**
+ * Show a floating right-click context menu on empty space inside the active VIEW canvas.
+ */
+export function showViewContextMenu(studio, clientX, clientY, onRender) {
+  closeAcornContextMenu();
+  const { state } = studio;
+  const guides = studio.getGuides();
+  const guideCount = (guides.h?.length || 0) + (guides.v?.length || 0);
+  const { menu, addItem, addSep } = makeMenuBuilder();
+
+  addItem(state.showGrid ? "Hide Grid Overlay" : "Show Grid Overlay", () => {
+    state.showGrid = !state.showGrid;
+    onRender();
+  });
+  addItem(state.snapEnabled ? "Disable Smart Snap" : "Enable Smart Snap", () => {
+    state.snapEnabled = !state.snapEnabled;
+    onRender();
+  });
+  addItem(state.rulerEnabled ? "Hide Rulers" : "Show Rulers", () => {
+    state.rulerEnabled = !state.rulerEnabled;
+    onRender();
+  });
+  if (guideCount > 0) {
+    addSep();
+    addItem(`Clear All Guides (${guideCount})`, () => {
+      studio.clearAllGuides();
+      onRender();
+    }, { danger: true });
+  }
+  addSep();
+  addItem("View Properties & Settings", () => {
+    state.selectedIds = [];
+    state.rightTab = "properties";
+    onRender();
+  });
+
+  mountContextMenu(menu, clientX, clientY);
+}
+
+/**
+ * Show a floating right-click context menu for an individual ruler guideline.
+ */
+export function showGuideContextMenu(studio, axis, index, pos, clientX, clientY, onRender) {
+  closeAcornContextMenu();
+  const labelAxis = axis === "h" ? "Horizontal" : "Vertical";
+  const { menu, addItem, addSep } = makeMenuBuilder();
+
+  addItem(`Delete ${labelAxis} Guide (${Math.round(pos)}px)`, () => {
+    studio.removeGuide(axis, index);
+    onRender();
+  }, { danger: true });
+  addSep();
+  addItem("Clear All Guides", () => {
+    studio.clearAllGuides();
+    onRender();
+  }, { danger: true });
+
+  mountContextMenu(menu, clientX, clientY);
+}

@@ -108,6 +108,23 @@ function resolveNavHref(item, pageHrefMap) {
   return item.href || "#";
 }
 
+function isSubGroupNode(node) {
+  return Boolean(node && node.type === "group" && !isLeafAcorn(node));
+}
+
+function collectGroupHtmlNodes(grp) {
+  const out = [];
+  const walk = (list) => {
+    for (const c of list || []) {
+      if (c.visible === false) continue;
+      if (isSubGroupNode(c)) walk(c.children);
+      else out.push({ wrapper: c, el: getLeafHtmlChild(c) || c });
+    }
+  };
+  walk(grp?.children || []);
+  return out;
+}
+
 function containerHasInputs(node) {
   for (const ch of (node.children || [])) {
     const el = getLeafHtmlChild(ch) || ch;
@@ -280,22 +297,49 @@ ${listHtml}
 ${indent}    </ul>${extraKidsHtml ? `\n${extraKidsHtml}` : ""}${themeToggleBtn}${ctaMarkup}
 ${indent}  </div>
 ${indent}</nav>`;
-    } else if (role === "accordion" && visKids.length >= 2) {
-      const pairs = [];
-      for (let i = 0; i < visKids.length; i += 2) {
-        const t = getLeafHtmlChild(visKids[i]) || visKids[i];
-        const b = visKids[i + 1] ? (getLeafHtmlChild(visKids[i + 1]) || visKids[i + 1]) : null;
-        pairs.push(`${indent}  <details class="oak-acc-item"><summary>${escapeHtml(t.text || visKids[i].name)}</summary><p>${escapeHtml(b ? (b.text || "") : "")}</p></details>`);
+    } else if (role === "accordion" && visKids.length >= 1) {
+      const subGroups = visKids.filter(isSubGroupNode);
+      if (subGroups.length > 0) {
+        const itemsHtml = subGroups.map(ig => {
+          const kids = (ig.children || []).filter(c => c.visible !== false).sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+          const sumIdx = kids.findIndex(c => ["heading", "button", "text"].includes((getLeafHtmlChild(c) || c).type));
+          const sumEl = sumIdx >= 0 ? (getLeafHtmlChild(kids[sumIdx]) || kids[sumIdx]) : null;
+          const bodyHtml = kids
+            .filter((_, ki) => ki !== sumIdx)
+            .map(k => renderStaticNodeHtml(k, currentPageId, pageHrefMap, navigation, bundler, ctx, indent + "    "))
+            .filter(Boolean)
+            .join("\n");
+          return `${indent}  <details class="oak-acc-item"><summary>${escapeHtml(sumEl?.text || ig.name || "Item")}</summary>\n${bodyHtml}\n${indent}  </details>`;
+        });
+        inner = `${indent}<div class="${cls} oak-accordion"${revealAttr}>\n${itemsHtml.join("\n")}\n${indent}</div>`;
+      } else {
+        const pairs = [];
+        for (let i = 0; i < visKids.length; i += 2) {
+          const t = getLeafHtmlChild(visKids[i]) || visKids[i];
+          const b = visKids[i + 1] ? (getLeafHtmlChild(visKids[i + 1]) || visKids[i + 1]) : null;
+          pairs.push(`${indent}  <details class="oak-acc-item"><summary>${escapeHtml(t.text || visKids[i].name)}</summary><p>${escapeHtml(b ? (b.text || "") : "")}</p></details>`);
+        }
+        inner = `${indent}<div class="${cls} oak-accordion"${revealAttr}>\n${pairs.join("\n")}\n${indent}</div>`;
       }
-      inner = `${indent}<div class="${cls} oak-accordion"${revealAttr}>\n${pairs.join("\n")}\n${indent}</div>`;
     } else if (role === "beforeafter" && visKids.length >= 2) {
       ctx.hasBeforeAfter = true;
-      const bImg = getLeafHtmlChild(visKids[0]) || visKids[0];
-      const aImg = getLeafHtmlChild(visKids[1]) || visKids[1];
-      const bLbl = visKids[2] ? (getLeafHtmlChild(visKids[2]) || visKids[2]) : null;
-      const aLbl = visKids[3] ? (getLeafHtmlChild(visKids[3]) || visKids[3]) : null;
-      const bSrc = bundler.bundleUrl(bImg.src || "", "before");
-      const aSrc = bundler.bundleUrl(aImg.src || "", "after");
+      const subGroups = visKids.filter(isSubGroupNode);
+      let bImg = null, aImg = null, bLbl = null, aLbl = null;
+      if (subGroups.length >= 2) {
+        const g0 = collectGroupHtmlNodes(subGroups[0]);
+        const g1 = collectGroupHtmlNodes(subGroups[1]);
+        bImg = g0.find(x => x.el.type === "image")?.el || null;
+        bLbl = g0.find(x => x.el.type === "text" || x.el.type === "heading")?.el || null;
+        aImg = g1.find(x => x.el.type === "image")?.el || null;
+        aLbl = g1.find(x => x.el.type === "text" || x.el.type === "heading")?.el || null;
+      } else {
+        bImg = getLeafHtmlChild(visKids[0]) || visKids[0];
+        aImg = getLeafHtmlChild(visKids[1]) || visKids[1];
+        bLbl = visKids[2] ? (getLeafHtmlChild(visKids[2]) || visKids[2]) : null;
+        aLbl = visKids[3] ? (getLeafHtmlChild(visKids[3]) || visKids[3]) : null;
+      }
+      const bSrc = bundler.bundleUrl(bImg?.src || "", "before");
+      const aSrc = bundler.bundleUrl(aImg?.src || "", "after");
       inner = `${indent}<div class="${cls} oak-beforeafter"${revealAttr}>
 ${indent}  <img class="oak-ba-after" src="${escapeHtml(aSrc)}" alt="${escapeHtml(aLbl?.text || "After")}" />
 ${indent}  <div class="oak-ba-before-wrap"><img class="oak-ba-before" src="${escapeHtml(bSrc)}" alt="${escapeHtml(bLbl?.text || "Before")}" /></div>
@@ -303,16 +347,32 @@ ${indent}  <input class="oak-ba-range" type="range" min="0" max="100" value="50"
 ${indent}  <span class="oak-ba-tag left">${escapeHtml(bLbl?.text || "Before")}</span>
 ${indent}  <span class="oak-ba-tag right">${escapeHtml(aLbl?.text || "After")}</span>
 ${indent}</div>`;
-    } else if (role === "carousel" && visKids.length >= 2) {
+    } else if (role === "carousel" && visKids.length >= 1) {
       ctx.hasCarousel = true;
-      const imgs = visKids.filter(c => (getLeafHtmlChild(c) || c).type === "image");
-      const titles = visKids.filter(c => (getLeafHtmlChild(c) || c).type === "heading");
-      const caps = visKids.filter(c => (getLeafHtmlChild(c) || c).type === "text");
-      const slides = (imgs.length ? imgs : [visKids[0]]).map((im, idx) => ({
-        src: bundler.bundleUrl((getLeafHtmlChild(im) || im).src || "", `slide-${idx + 1}`),
-        title: titles[idx] ? (getLeafHtmlChild(titles[idx]) || titles[idx]).text : im.name,
-        caption: caps[idx] ? (getLeafHtmlChild(caps[idx]) || caps[idx]).text : ""
-      }));
+      const subGroups = visKids.filter(isSubGroupNode);
+      let slides = [];
+      if (subGroups.length > 0) {
+        slides = subGroups.map((sg, idx) => {
+          const leaves = collectGroupHtmlNodes(sg);
+          const im = leaves.find(x => x.el.type === "image");
+          const hd = leaves.find(x => x.el.type === "heading");
+          const tx = leaves.find(x => x.el.type === "text");
+          return {
+            src: bundler.bundleUrl(im?.el?.src || "", `slide-${idx + 1}`),
+            title: hd ? (hd.el.text || "") : (sg.name || `Slide ${idx + 1}`),
+            caption: tx ? (tx.el.text || "") : ""
+          };
+        });
+      } else {
+        const imgs = visKids.filter(c => (getLeafHtmlChild(c) || c).type === "image");
+        const titles = visKids.filter(c => (getLeafHtmlChild(c) || c).type === "heading");
+        const caps = visKids.filter(c => (getLeafHtmlChild(c) || c).type === "text");
+        slides = (imgs.length ? imgs : [visKids[0]]).map((im, idx) => ({
+          src: bundler.bundleUrl((getLeafHtmlChild(im) || im).src || "", `slide-${idx + 1}`),
+          title: titles[idx] ? (getLeafHtmlChild(titles[idx]) || titles[idx]).text : im.name,
+          caption: caps[idx] ? (getLeafHtmlChild(caps[idx]) || caps[idx]).text : ""
+        }));
+      }
       inner = `${indent}<div class="${cls} oak-carousel" data-oak-carousel="true"${revealAttr}>
 ${indent}  <div class="oak-carousel-track">
 ${slides.map((s, idx) => `${indent}    <figure class="oak-carousel-slide${idx === 0 ? " is-active" : ""}"><img src="${escapeHtml(s.src)}" alt="${escapeHtml(s.title)}" /><figcaption><strong>${escapeHtml(s.title)}</strong><span>${escapeHtml(s.caption)}</span></figcaption></figure>`).join("\n")}
@@ -324,22 +384,79 @@ ${indent}</div>`;
     } else if (role === "product" && visKids.length >= 2) {
       ctx.hasCommerce = true;
       const meta = node.widgetMeta || {};
-      const imgCh = visKids.find(c => (getLeafHtmlChild(c) || c).type === "image");
-      const titleCh = visKids.find(c => (getLeafHtmlChild(c) || c).type === "heading");
-      const priceCh = visKids.find(c => (getLeafHtmlChild(c) || c).type === "text");
-      const btnCh = visKids.find(c => (getLeafHtmlChild(c) || c).type === "button");
-      const pTitle = (titleCh ? (getLeafHtmlChild(titleCh) || titleCh).text : meta.title) || "Product";
-      const pPrice = priceCh ? parseFloat(String((getLeafHtmlChild(priceCh) || priceCh).text || meta.price || 0).replace(/[^0-9.]/g, "")) : Number(meta.price ?? 48);
+      const leaves = collectGroupHtmlNodes(node);
+      const imgCh = leaves.find(x => x.el.type === "image");
+      const titleCh = leaves.find(x => x.el.type === "heading");
+      const priceCh = leaves.find(x => x.el.type === "text");
+      const selCh = leaves.find(x => x.el.type === "select");
+      const btnCh = leaves.find(x => x.el.type === "button");
+      const pTitle = (titleCh ? titleCh.el.text : meta.title) || "Product";
+      const pPrice = priceCh ? parseFloat(String(priceCh.el.text || meta.price || 0).replace(/[^0-9.]/g, "")) : Number(meta.price ?? 48);
       const pCurr = meta.currency || "$";
-      const pSrc = bundler.bundleUrl(imgCh ? ((getLeafHtmlChild(imgCh) || imgCh).src || "") : "", pTitle);
-      const variants = Array.isArray(meta.variants) ? meta.variants : [];
+      const pSrc = bundler.bundleUrl(imgCh ? (imgCh.el.src || "") : "", pTitle);
+      const variants = (selCh && Array.isArray(selCh.el.options) && selCh.el.options.length)
+        ? selCh.el.options
+        : (Array.isArray(meta.variants) ? meta.variants : []);
       inner = `${indent}<article class="${cls} oak-product" data-title="${escapeHtml(pTitle)}" data-price="${Number.isFinite(pPrice) ? pPrice : 0}" data-currency="${escapeHtml(pCurr)}" data-checkout="${escapeHtml(meta.checkoutUrl || "")}"${revealAttr}>
 ${indent}  <img class="oak-product-img" src="${escapeHtml(pSrc)}" alt="${escapeHtml(pTitle)}" />
 ${indent}  <div class="oak-product-body">
 ${indent}    <div class="oak-product-head"><h3>${escapeHtml(pTitle)}</h3><span>${escapeHtml(pCurr)}${Number.isFinite(pPrice) ? pPrice : 0}</span></div>
-${variants.length ? `${indent}    <select class="oak-product-variant">${variants.map(v => `<option>${escapeHtml(v)}</option>`).join("")}</select>\n` : ""}${indent}    <button type="button" class="oak-product-add">${escapeHtml(btnCh ? (getLeafHtmlChild(btnCh) || btnCh).text : "Add to Bag")}</button>
+${variants.length ? `${indent}    <select class="oak-product-variant">${variants.map(v => `<option>${escapeHtml(v)}</option>`).join("")}</select>\n` : ""}${indent}    <button type="button" class="oak-product-add">${escapeHtml(btnCh ? btnCh.el.text : "Add to Bag")}</button>
 ${indent}  </div>
 ${indent}</article>`;
+    } else if (role === "tabs" && visKids.length >= 1) {
+      const subGroups = visKids.filter(isSubGroupNode);
+      const tabsData = subGroups.length > 0
+        ? subGroups.map((tg, idx) => {
+            const kids = (tg.children || []).filter(c => c.visible !== false).sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+            const hIdx = kids.findIndex(c => ["heading", "button"].includes((getLeafHtmlChild(c) || c).type));
+            const lbl = hIdx >= 0 ? ((getLeafHtmlChild(kids[hIdx]) || kids[hIdx]).text || tg.name) : (tg.name || `Tab ${idx + 1}`);
+            const bodyKids = hIdx >= 0 ? kids.filter((_, ki) => ki !== hIdx) : kids;
+            return { label: lbl, bodyKids: bodyKids.length ? bodyKids : kids };
+          })
+        : visKids.map((k, idx) => ({ label: k.name || `Tab ${idx + 1}`, bodyKids: [k] }));
+      const tabBtnsHtml = tabsData.map((td, idx) =>
+        `${indent}    <button type="button" role="tab" class="oak-tab-btn${idx === 0 ? " is-active" : ""}" aria-selected="${idx === 0 ? "true" : "false"}" data-tab-idx="${idx}">${escapeHtml(td.label)}</button>`
+      ).join("\n");
+      const panelsHtml = tabsData.map((td, idx) => {
+        const body = td.bodyKids
+          .map(k => renderStaticNodeHtml(k, currentPageId, pageHrefMap, navigation, bundler, ctx, indent + "    "))
+          .filter(Boolean)
+          .join("\n");
+        return `${indent}  <div role="tabpanel" class="oak-tab-panel${idx === 0 ? " is-active" : ""}" data-tab-panel="${idx}"${idx === 0 ? "" : " hidden"}>\n${body}\n${indent}  </div>`;
+      }).join("\n");
+      inner = `${indent}<div class="${cls} oak-tabs" data-oak-tabs="true"${revealAttr}>\n${indent}  <div class="oak-tab-list" role="tablist">\n${tabBtnsHtml}\n${indent}  </div>\n${panelsHtml}\n${indent}</div>`;
+    } else if (role === "pricing" && visKids.length >= 1) {
+      const cardsHtml = visKids.map(cardNode => {
+        const cHtml = renderStaticNodeHtml(cardNode, currentPageId, pageHrefMap, navigation, bundler, ctx, indent + "  ");
+        return `${indent}  <div class="oak-pricing-card">\n${cHtml}\n${indent}  </div>`;
+      }).join("\n");
+      inner = `${indent}<section class="${cls} oak-pricing" aria-label="${escapeHtml(node.name)}"${revealAttr}>\n${cardsHtml}\n${indent}</section>`;
+    } else if (role === "testimonials" && visKids.length >= 1) {
+      const cardsHtml = visKids.map(cardNode => {
+        const cHtml = renderStaticNodeHtml(cardNode, currentPageId, pageHrefMap, navigation, bundler, ctx, indent + "  ");
+        return `${indent}  <div class="oak-testimonial-card">\n${cHtml}\n${indent}  </div>`;
+      }).join("\n");
+      inner = `${indent}<section class="${cls} oak-testimonials" aria-label="${escapeHtml(node.name)}"${revealAttr}>\n${cardsHtml}\n${indent}</section>`;
+    } else if (role === "countdown") {
+      const targetIso = node.targetDate || "2027-01-01T00:00";
+      const leaves = collectGroupHtmlNodes(node);
+      const titleLeaf = leaves.find(x => x.el.type === "heading")?.el;
+      const unitBoxes = visKids.filter(isSubGroupNode);
+      const labels = unitBoxes.length >= 4
+        ? unitBoxes.slice(0, 4).map(ug => collectGroupHtmlNodes(ug).find(x => x.el.type === "text")?.el?.text || ug.name)
+        : ["Days", "Hours", "Minutes", "Seconds"];
+      inner = `${indent}<section class="${cls} oak-countdown" data-oak-countdown="${escapeHtml(targetIso)}" aria-label="${escapeHtml(node.name)}"${revealAttr}>
+${titleLeaf ? `${indent}  <div class="oak-cd-title">${escapeHtml(titleLeaf.text || "")}</div>\n` : ""}${indent}  <div class="oak-cd-grid">
+${labels.map((lb, idx) => `${indent}    <div class="oak-cd-box"><span class="oak-cd-val" data-cd-idx="${idx}">00</span><span class="oak-cd-lbl">${escapeHtml(lb)}</span></div>`).join("\n")}
+${indent}  </div>
+${indent}</section>`;
+    } else if (role === "alert") {
+      const kidsHtml = visKids
+        .map(c => renderStaticNodeHtml(c, currentPageId, pageHrefMap, navigation, bundler, ctx, indent + "  "))
+        .filter(Boolean)
+        .join("\n");
+      inner = `${indent}<div class="${cls} oak-container oak-alert" role="alert"${revealAttr}>\n${kidsHtml}\n${indent}</div>`;
     } else {
       const isForm = containerHasInputs(node) || Boolean(node.formAction);
       const childCtx = isForm ? { ...ctx, inForm: true } : ctx;
@@ -414,24 +531,27 @@ ${indent}</article>`;
   } else if (el.type === "select") {
     const req = el.required ? " required" : "";
     const dis = el.disabled ? " disabled" : "";
-    inner = `${indent}<select class="${cls} oak-input"${req}${dis}${revealAttr}><option>${escapeHtml(el.text || "Select option...")}</option></select>`;
+    const opts = Array.isArray(el.options) && el.options.length ? el.options : [el.text || "Select option..."];
+    inner = `${indent}<select class="${cls} oak-input"${req}${dis}${revealAttr}>${opts.map(o => `<option>${escapeHtml(o)}</option>`).join("")}</select>`;
   } else if (el.type === "range") {
     const dis = el.disabled ? " disabled" : "";
     inner = `${indent}<input class="${cls}" type="range"${dis}${revealAttr} />`;
   } else if (el.type === "button") {
     const variant = el.buttonVariant || "solid";
+    const action = el.onClickAction || "none";
+    const actAttr = action !== "none" ? ` data-oak-btn-action="${escapeHtml(action)}"` : "";
     const btnCls = `${cls} oak-btn oak-btn--${escapeHtml(variant)}`;
     const iconHtml = variant === "icon" ? `<span class="oak-btn-icon">${escapeHtml(el.icon || "✦")}</span> ` : "";
     const dl = el.downloadUrl ? bundler.bundleUrl(el.downloadUrl, el.name || "download") : null;
     if (dl) {
       inner = `${indent}<a class="${btnCls}" href="${escapeHtml(dl)}" download${revealAttr}>${iconHtml}${escapeHtml(el.text || "Download")}</a>`;
-    } else if (linkHref) {
+    } else if (linkHref && !["toggle-theme", "dismiss-parent", "submit-form"].includes(action)) {
       const tgtAttr = el.target === "_blank" ? ' target="_blank" rel="noopener noreferrer"' : "";
-      inner = `${indent}<a class="${btnCls}" href="${escapeHtml(linkHref)}"${tgtAttr}${revealAttr}>${iconHtml}${escapeHtml(el.text || "Button")}</a>`;
+      inner = `${indent}<a class="${btnCls}" href="${escapeHtml(linkHref)}"${tgtAttr}${actAttr}${revealAttr}>${iconHtml}${escapeHtml(el.text || "Button")}</a>`;
     } else {
       const dis = el.disabled ? " disabled" : "";
-      const btnType = (variant === "submit" || ctx.inForm) ? "submit" : "button";
-      inner = `${indent}<button class="${btnCls}" type="${btnType}"${dis}${revealAttr}>${iconHtml}${escapeHtml(el.text || "Button")}</button>`;
+      const btnType = (variant === "submit" || action === "submit-form" || ctx.inForm) ? "submit" : "button";
+      inner = `${indent}<button class="${btnCls}" type="${btnType}"${dis}${actAttr}${revealAttr}>${iconHtml}${escapeHtml(el.text || "Button")}</button>`;
     }
   } else if (el.type === "table") {
     const cols = el.columns || ["Col 1", "Col 2", "Col 3"];
@@ -745,6 +865,20 @@ const BASE_STYLESHEET = [
   ".oak-product-add { background: #2563eb; color: #fff; border: none; border-radius: 0.375rem; padding: 0.4375rem; font-weight: 600; cursor: pointer; }",
   ".oak-bag-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 20rem; max-width: 90vw; background: var(--oak-bg); color: var(--oak-fg); border-left: 1px solid var(--oak-border); z-index: 250; transform: translateX(100%); transition: transform 0.22s ease; padding: 1rem; display: flex; flex-direction: column; gap: 0.75rem; }",
   ".oak-bag-drawer.open { transform: translateX(0); }",
+  ".oak-tabs { background: var(--oak-bg); border: 1px solid var(--oak-border); border-radius: 0.5rem; display: flex; flex-direction: column; overflow: hidden; }",
+  ".oak-tab-list { display: flex; gap: 0.25rem; padding: 0.5rem 0.625rem; border-bottom: 1px solid var(--oak-border); background: var(--oak-surface); flex-wrap: wrap; }",
+  ".oak-tab-btn { border: none; background: transparent; color: var(--oak-fg); padding: 0.375rem 0.75rem; border-radius: 0.375rem; font-size: 0.8125rem; font-weight: 600; cursor: pointer; }",
+  ".oak-tab-btn.is-active { background: #2563eb; color: #ffffff; }",
+  ".oak-tab-panel { padding: 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; }",
+  ".oak-pricing, .oak-testimonials { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.75rem; padding: 0.75rem; }",
+  ".oak-pricing-card, .oak-testimonial-card { background: var(--oak-bg); border: 1px solid var(--oak-border); border-radius: 0.625rem; padding: 0.875rem; display: flex; flex-direction: column; gap: 0.5rem; }",
+  ".oak-countdown { background: #09090b; color: #ffffff; border-radius: 0.625rem; padding: 0.875rem; display: flex; flex-direction: column; justify-content: center; gap: 0.625rem; }",
+  ".oak-cd-title { text-align: center; font-weight: 700; font-size: 0.875rem; }",
+  ".oak-cd-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; text-align: center; }",
+  ".oak-cd-box { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); border-radius: 0.5rem; padding: 0.5rem 0.25rem; display: flex; flex-direction: column; align-items: center; }",
+  ".oak-cd-val { font-size: 1.375rem; font-weight: 800; font-variant-numeric: tabular-nums; }",
+  ".oak-cd-lbl { font-size: 0.625rem; opacity: 0.75; text-transform: uppercase; }",
+  ".oak-alert { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 0.5rem; }",
   "/* Dedicated Navigation System */",
   ".oak-nav { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.5rem 1rem; border: 1px solid var(--oak-border); }",
   ".oak-nav--sticky { position: sticky; top: 0; z-index: 50; }",
@@ -987,6 +1121,36 @@ export function compileProjectToStaticFiles(project) {
       `    });\n` +
       `    document.querySelectorAll('[data-oak-theme-toggle]').forEach(function (btn) {\n` +
       `      btn.addEventListener('click', function () { document.documentElement.classList.toggle('oak-dark'); });\n` +
+      `    });\n` +
+      `    document.querySelectorAll('[data-oak-btn-action]').forEach(function (btn) {\n` +
+      `      btn.addEventListener('click', function () {\n` +
+      `        var act = btn.getAttribute('data-oak-btn-action');\n` +
+      `        if (act === 'toggle-theme') document.documentElement.classList.toggle('oak-dark');\n` +
+      `        else if (act === 'dismiss-parent') {\n` +
+      `          var host = btn.closest('.oak-alert, .oak-container');\n` +
+      `          if (host) host.style.display = 'none';\n` +
+      `        }\n` +
+      `      });\n` +
+      `    });\n` +
+      `    document.querySelectorAll('[data-oak-tabs]').forEach(function (tabs) {\n` +
+      `      var btns = tabs.querySelectorAll('.oak-tab-btn');\n` +
+      `      var panels = tabs.querySelectorAll('.oak-tab-panel');\n` +
+      `      btns.forEach(function (b, idx) {\n` +
+      `        b.addEventListener('click', function () {\n` +
+      `          btns.forEach(function (x, i) { x.classList.toggle('is-active', i === idx); x.setAttribute('aria-selected', i === idx ? 'true' : 'false'); });\n` +
+      `          panels.forEach(function (p, i) { p.classList.toggle('is-active', i === idx); p.hidden = i !== idx; });\n` +
+      `        });\n` +
+      `      });\n` +
+      `    });\n` +
+      `    document.querySelectorAll('[data-oak-countdown]').forEach(function (cd) {\n` +
+      `      var tgt = cd.getAttribute('data-oak-countdown');\n` +
+      `      var nums = cd.querySelectorAll('.oak-cd-val');\n` +
+      `      function tick() {\n` +
+      `        var diff = Math.max(0, new Date(tgt).getTime() - Date.now());\n` +
+      `        var vals = [Math.floor(diff / 86400000), Math.floor((diff % 86400000) / 3600000), Math.floor((diff % 3600000) / 60000), Math.floor((diff % 60000) / 1000)];\n` +
+      `        nums.forEach(function (n, i) { n.textContent = String(vals[i] || 0).padStart(2, '0'); });\n` +
+      `      }\n` +
+      `      tick(); setInterval(tick, 1000);\n` +
       `    });\n` +
       `    (function () {\n` +
       `      var drawer = document.getElementById('oak-bag-drawer');\n` +

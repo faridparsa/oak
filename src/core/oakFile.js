@@ -3,6 +3,7 @@ import {
   enforceLeafSizesInTree,
   ensurePageMetadata,
   ensureProjectNavigation,
+  ensureRootGuides,
   getPageAcorns,
   linkAcornTree,
   makeViewAcorn,
@@ -55,6 +56,7 @@ export function normalizeOakProject(project) {
   }
 
   linkAcornTree(clean.root, null);
+  ensureRootGuides(clean.root);
   enforceLeafSizesInTree(clean.root);
   ensureProjectNavigation(clean);
   return clean;

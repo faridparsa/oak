@@ -18,12 +18,12 @@ Contains the zero-build, local-first **oak** web studio implementation using nat
 | `ui/renderElement.js` | Shared DOM renderer for v1.0 HTML element visuals, button variants, table themes, and escaping. |
 | `ui/colorPalette.js` | Color picking, RGB Mixer, 5-step tint/harmony generator, and `#fly-colors` popover controls. |
 | `ui/contextBar.js` | Dynamic context bar for tool hints, rotation, alignment, grouping, and duplication/deletion. |
-| `ui/contextMenu.js` | Floating right-click context menus for canvas Acorns, left-tree rows, and Site Map PAGE cards (`Copy/Paste Style`, `Duplicate`, `Order`, `Set as Home`, `Export Page HTML`, `Delete`). |
+| `ui/contextMenu.js` | Floating right-click context menus for canvas Acorns, left-tree rows, Site Map PAGE cards, active VIEW canvas, and ruler guides. |
 | `ui/imageEditorModal.js` | Offline HTML5 `<canvas>` modal Image Editor (`Crop`, `Resize`, `Rotate/Flip`, `WebP/PNG/JPEG`, flood-fill `BG Remover`, `Spot Heal`, `Auto-Enhance`, filters, CORS guard). |
 | `ui/leftPanel.js` | Left panel tabs (`Acorns` expand/collapse + inline rename + drag-and-drop, `Saved Acorns`, `History`). |
 | `ui/inspector.js` | Right panel `Properties` tab (collapsible Layout & Units, Typography & Color, Box & Effects, HTML Attributes & Sync). |
 | `ui/navigationPanel.js` | Right panel `Navigation` tab for single-source-of-truth menu, dropdown, orientation, and mobile collapse management. |
-| `ui/canvasStage.js` | Center stage with device mockups, Expand/Collapse, 8-handle resize, rotation, inline editing, Site Map, and Focus/Go Back transitions. |
+| `ui/canvasStage.js` | Center stage with device mockups, Expand/Collapse, 8-handle resize, rotation, inline editing, interactive ruler guidelines, Site Map, and Focus/Go Back transitions. |
 | `ui/modals.js` | Responsive Map 4-viewport analyzer modal and Static HTML/CSS `.zip` Export modal. |
 | `compiler/previewBuilder.js` | Live new-tab `PREVIEW` generator (`100%` width responsive reflow, page switching, interactive forms). |
 | `compiler/staticExporter.js` | Deterministic multi-page static HTML + responsive 4-breakpoint CSS compiler. |

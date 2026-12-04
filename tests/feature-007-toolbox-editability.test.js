@@ -149,12 +149,13 @@ test("convertAcornToEditableContainer turns nav (with themetoggle) and composite
   assert.equal(isLeafAcorn(mobileNav), false);
   assert.equal(mobileNav.children.length, convertedNav.children.length);
 
-  // Accordion conversion
+  // Accordion conversion (FEATURE-009 uses nested Item Container sub-groups)
   const accAcorn = studio.addHtmlElementAcorn("accordion", { x: 48, y: 120, isClick: true });
   const convertedAcc = studio.convertAcornToEditableContainer(accAcorn.id);
   assert.ok(convertedAcc);
   assert.equal(convertedAcc.layout.mode, "flex-col");
-  assert.ok(convertedAcc.children.length >= 4);
+  assert.ok(convertedAcc.children.length >= 2);
+  assert.ok(convertedAcc.children.every(item => item.type === "group" && item.children.length >= 2));
 
   // Check editable inline support list includes composite types
   assert.equal(EDITABLE_TEXT_TYPES.has("accordion"), true);

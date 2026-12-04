@@ -13,10 +13,11 @@ import {
   syncLeafChildSize
 } from "../core/schema.js";
 import { computeSmartGuides, snapValue } from "../core/state.js";
-import { showAcornContextMenu, showPageContextMenu } from "./contextMenu.js";
+import { showAcornContextMenu, showGuideContextMenu, showPageContextMenu, showViewContextMenu } from "./contextMenu.js";
 import { applyHtmlNodeVisual, escapeHtml } from "./renderElement.js";
 
 let lastAcornClick = { id: null, time: 0 };
+let latestStageRender = () => {};
 
 export function triggerZoomAnim(studio, cls) {
   const target = studio.state.focusStack.length === 0
@@ -265,6 +266,105 @@ export function renderRulers(studio, activeLayer, cw, ch) {
   }
   topR.innerHTML = topHtml;
   leftR.innerHTML = leftHtml;
+
+  topR.onmousedown = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    startGuideDrag(studio, "h", -1, e);
+  };
+  leftR.onmousedown = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    startGuideDrag(studio, "v", -1, e);
+  };
+}
+
+function snapCoordToGuides(val, list, threshold = 8) {
+  for (const g of list || []) {
+    if (Math.abs(val - g) <= threshold) return g;
+  }
+  return val;
+}
+
+function startGuideDrag(studio, axis, index, startEv) {
+  const canvas = document.getElementById("canvas");
+  if (!canvas) return;
+  const zoom = studio.state.zoom || 1;
+  const readout = document.createElement("div");
+  readout.className = "ruler-guide-readout";
+  document.body.appendChild(readout);
+
+  const preview = document.createElement("div");
+  preview.className = `user-guide ${axis}`;
+  preview.style.opacity = "0.85";
+  preview.style.pointerEvents = "none";
+  canvas.appendChild(preview);
+
+  const getPos = (ev) => {
+    const rect = canvas.getBoundingClientRect();
+    const delta = axis === "h" ? (ev.clientY - rect.top) : (ev.clientX - rect.left);
+    return Math.round(delta / zoom);
+  };
+
+  const updatePreview = (ev) => {
+    const pos = getPos(ev);
+    if (axis === "h") preview.style.top = pos + "px";
+    else preview.style.left = pos + "px";
+    preview.style.display = pos < 0 ? "none" : "block";
+    readout.textContent = pos < 0 ? "Release to remove" : `${axis === "h" ? "Y" : "X"}: ${pos}px`;
+    readout.style.left = (ev.clientX + 12) + "px";
+    readout.style.top = (ev.clientY + 12) + "px";
+    return pos;
+  };
+
+  updatePreview(startEv);
+
+  const onMove = (ev) => updatePreview(ev);
+  const onUp = (ev) => {
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+    readout.remove();
+    preview.remove();
+    const pos = getPos(ev);
+    if (index === -1) {
+      if (pos >= 0) studio.addGuide(axis, pos);
+    } else if (pos < 0) {
+      studio.removeGuide(axis, index);
+    } else {
+      studio.updateGuide(axis, index, pos);
+    }
+    latestStageRender();
+  };
+
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp);
+}
+
+function renderUserGuides(studio, canvas) {
+  const guides = studio.getGuides();
+  ["h", "v"].forEach(axis => {
+    (guides[axis] || []).forEach((pos, idx) => {
+      const g = document.createElement("div");
+      g.className = `user-guide ${axis}`;
+      g.dataset.axis = axis;
+      g.dataset.idx = String(idx);
+      g.title = `${axis === "h" ? "Y" : "X"}: ${Math.round(pos)}px (drag to move/remove, right-click to delete)`;
+      if (axis === "h") g.style.top = Math.round(pos) + "px";
+      else g.style.left = Math.round(pos) + "px";
+      g.onmousedown = (e) => {
+        if (e.button !== 0) return;
+        e.stopPropagation();
+        e.preventDefault();
+        startGuideDrag(studio, axis, idx, e);
+      };
+      g.oncontextmenu = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        showGuideContextMenu(studio, axis, idx, pos, e.clientX, e.clientY, latestStageRender);
+      };
+      canvas.appendChild(g);
+    });
+  });
 }
 
 function showDomGuides(studio, movingLayer, box) {
@@ -272,7 +372,7 @@ function showDomGuides(studio, movingLayer, box) {
   if (!canvas) return box;
   canvas.querySelectorAll(".guide-line").forEach(g => g.remove());
   const { width: vw, height: vh } = studio.getActiveCanvasDimensions();
-  const res = computeSmartGuides(movingLayer.id, box, studio.getLayers(), vw, vh, studio.state.snapEnabled);
+  const res = computeSmartGuides(movingLayer.id, box, studio.getLayers(), vw, vh, studio.state.snapEnabled, studio.getGuides());
 
   res.verticalGuides.forEach(v => {
     const g = document.createElement("div");
@@ -515,18 +615,23 @@ function makeResizable(studio, handle, el, layer, dir, onRender) {
       let nw = origW;
       let nh = origH;
 
+      const guides = studio.getGuides();
       if (dir.includes("e")) {
-        nw = snapValue(origW + dx, snap, false, 20);
+        const right = snap ? snapCoordToGuides(snapValue(origX + origW + dx, snap, false, origX + 20), guides.v) : (origX + origW + dx);
+        nw = Math.max(20, right - nx);
       }
       if (dir.includes("w")) {
-        nx = Math.min(origX + origW - 20, snapValue(origX + dx, snap, false, 0));
+        const rawLeft = snap ? snapCoordToGuides(snapValue(origX + dx, snap, false, 0), guides.v) : (origX + dx);
+        nx = Math.min(origX + origW - 20, Math.max(0, rawLeft));
         nw = Math.max(20, origX + origW - nx);
       }
       if (dir.includes("s")) {
-        nh = snapValue(origH + dy, snap, false, 16);
+        const bot = snap ? snapCoordToGuides(snapValue(origY + origH + dy, snap, false, origY + 16), guides.h) : (origY + origH + dy);
+        nh = Math.max(16, bot - ny);
       }
       if (dir.includes("n")) {
-        ny = Math.min(origY + origH - 16, snapValue(origY + dy, snap, false, 0));
+        const rawTop = snap ? snapCoordToGuides(snapValue(origY + dy, snap, false, 0), guides.h) : (origY + dy);
+        ny = Math.min(origY + origH - 16, Math.max(0, rawTop));
         nh = Math.max(16, origY + origH - ny);
       }
       setAcornBox(layer, { x: nx, y: ny, width: nw, height: nh });
@@ -710,6 +815,12 @@ export function renderCanvasStage(studio, onRender) {
 
   canvas.classList.toggle("grid-on", state.showGrid);
   canvas.innerHTML = "";
+  latestStageRender = onRender;
+  canvas.oncontextmenu = (e) => {
+    if (e.target.closest(".canvas-layer") || e.target.closest(".user-guide")) return;
+    e.preventDefault();
+    showViewContextMenu(studio, e.clientX, e.clientY, onRender);
+  };
 
   // Apply PAGE background & typography defaults onto canvas stage
   const pg = studio.getCurrentPageAcorn();
@@ -904,6 +1015,7 @@ export function renderCanvasStage(studio, onRender) {
     canvas.appendChild(rh);
   }
 
+  renderUserGuides(studio, canvas);
   const activeLayer = state.selectedIds.length === 1 ? studio.findLayerById(state.selectedIds[0]) : null;
   renderRulers(studio, activeLayer, canvasW, canvasH);
 }

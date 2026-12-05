@@ -25,11 +25,11 @@ function inlineDocForSrcdoc(html, css, js, assets) {
 
   resolvedHtml = resolvedHtml.replace(
     '<link rel="stylesheet" href="styles.css" />',
-    `<style>\n${safeCss}\n  </style>`
+    () => `<style>\n${safeCss}\n  </style>`
   );
   resolvedHtml = resolvedHtml.replace(
     '<script defer src="oak.js"></script>',
-    `<script>\n${safeJs}\n  <` + `/script>`
+    () => `<script>\n${safeJs}\n  <` + `/script>`
   );
   return resolvedHtml;
 }

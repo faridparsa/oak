@@ -28,6 +28,26 @@ export function sanitizeClassId(id) {
   return String(id || "node").replace(/[^a-z0-9_-]/gi, "_");
 }
 
+const RESERVED_INSTANCE_SLUGS = new Set([
+  "nav", "alert", "main", "header", "footer", "page", "body", "container"
+]);
+
+function allocateInstanceClass(node, usedSet) {
+  const rawName = String(node?.name || node?.type || "element").replace(/\s+acorn$/i, "").trim();
+  let base = slugifyName(rawName || node?.type || "element");
+  if (/^[0-9-]/.test(base) || base.startsWith("oak-") || base.startsWith("page-") || RESERVED_INSTANCE_SLUGS.has(base)) {
+    base = `el-${base}`;
+  }
+  let candidate = base;
+  let seq = 2;
+  while (usedSet.has(candidate)) {
+    candidate = `${base}-${seq}`;
+    seq += 1;
+  }
+  usedSet.add(candidate);
+  return candidate;
+}
+
 export function buildPageFilenameMap(pages) {
   const map = new Map();
   const used = new Set();
@@ -220,7 +240,12 @@ function buildAppearanceDecls(node, bundler) {
   const decls = {};
 
   if ((fx.opacity ?? 1) < 1) decls["opacity"] = String(fx.opacity);
-  if (fx.overflow && fx.overflow !== "visible") decls["overflow"] = fx.overflow;
+  const defaultLayoutMode = isContainer ? (node.viewStates?.normal?.layout?.mode || "freeform") : "";
+  if (fx.overflow && fx.overflow !== "visible") {
+    decls["overflow"] = (isContainer && fx.overflow === "hidden") ? "clip" : fx.overflow;
+  } else if (isContainer && !node.widgetRole && !fx.overflow && defaultLayoutMode === "freeform") {
+    decls["overflow"] = "clip";
+  }
   if (fx.backdropBlur && Number(fx.backdropBlur) > 0) {
     decls["backdrop-filter"] = `blur(${Number(fx.backdropBlur)}px)`;
     decls["-webkit-backdrop-filter"] = `blur(${Number(fx.backdropBlur)}px)`;
@@ -278,14 +303,16 @@ function buildAppearanceDecls(node, bundler) {
     } else {
       decls["background"] = fx.fill || "#e2e8f0";
     }
-    if (!fx.borderWidth && fx.stroke) decls["border"] = `1px solid ${fx.stroke}`;
+    if (!fx.borderWidth || Number(fx.borderWidth) <= 0) {
+      decls["border"] = `1px solid ${fx.borderColor || fx.stroke || "#94a3b8"}`;
+    }
     decls["border-radius"] = node.type === "circle" ? "50%" : pxToRem(fx.radius || 0);
   } else if (node.type === "line") {
     decls["block-size"] = "2px";
     decls["border"] = "none";
     decls["background"] = fx.fill || "#cbd5e1";
   } else if (node.type === "svg") {
-    decls["color"] = fx.color || "var(--oak-fg)";
+    decls["color"] = fx.color || "#2563eb";
   } else if (["heading", "text", "navlink"].includes(node.type)) {
     const fs = fx.fontSize || (node.type === "heading" ? 28 : 16);
     if (unitMode === "clamp") {
@@ -295,7 +322,16 @@ function buildAppearanceDecls(node, bundler) {
       decls["font-size"] = pxToRem(fs);
     }
     decls["font-weight"] = String(fx.fontWeight || (node.type === "heading" ? "700" : "400"));
+    if (node.type === "heading" && !fx.lineHeight) decls["line-height"] = "1.2";
+    if (node.type === "navlink") {
+      decls["text-decoration"] = "underline";
+      decls["text-underline-offset"] = "4px";
+    }
     decls["color"] = fx.color || "var(--oak-fg)";
+  } else if (node.type === "list") {
+    decls["font-size"] = pxToRem(fx.fontSize || 14);
+    decls["color"] = fx.color || "var(--oak-fg)";
+    decls["padding-inline-start"] = "1.25rem";
   } else if (node.type === "button") {
     const variant = attrs.buttonVariant || "solid";
     const baseFill = fx.fill || "#2563eb";
@@ -327,12 +363,40 @@ function buildAppearanceDecls(node, bundler) {
       ...nodeFilters
     ];
     decls["filter"] = imgFilters.join(" ");
+    if (fx.shadow && !decls["box-shadow"]) {
+      decls["box-shadow"] = "0 12px 28px rgba(0, 0, 0, 0.18)";
+    }
+  } else if (node.type === "video") {
+    decls["border-radius"] = pxToRem(fx.radius ?? 8);
+    decls["background"] = "#09090b";
+    decls["overflow"] = "hidden";
+  } else if (node.type === "audio") {
+    decls["border-radius"] = pxToRem(fx.radius ?? 8);
+  } else if (node.type === "iframe") {
+    decls["border-radius"] = pxToRem(fx.radius ?? 6);
+    if (!fx.borderWidth) decls["border"] = "1.5px dashed #94a3b8";
+  } else if (["textbox", "email", "password", "number", "textarea", "date", "select"].includes(node.type)) {
+    if (fx.fill) decls["background"] = fx.fill;
+    if (fx.color) decls["color"] = fx.color;
+    if (fx.radius !== undefined) decls["border-radius"] = pxToRem(fx.radius);
+    if (fx.fontSize) decls["font-size"] = pxToRem(fx.fontSize);
+    if (node.type === "select") decls["padding"] = "0 0.625rem";
+  } else if (node.type === "checkbox" || node.type === "radio") {
+    decls["display"] = "flex";
+    decls["align-items"] = "center";
+    decls["gap"] = "0.4375rem";
+    decls["font-size"] = pxToRem(fx.fontSize || 13);
+    decls["color"] = fx.color || "var(--oak-fg)";
+  } else if (node.type === "table") {
+    decls["border-radius"] = pxToRem(fx.radius ?? 6);
+    decls["overflow"] = "hidden";
   } else if (node.type === "quote") {
     decls["border-inline-start"] = `3px solid ${fx.fill || "#3b82f6"}`;
     decls["padding"] = "0.375rem 0.75rem";
+    decls["font-size"] = pxToRem(fx.fontSize || 16);
     decls["font-style"] = "italic";
     decls["background"] = "var(--oak-surface)";
-    decls["color"] = fx.color || "var(--oak-fg)";
+    decls["color"] = fx.color || "#334155";
   } else if (node.type === "code") {
     decls["font-family"] = fx.fontFamily || "ui-monospace, SFMono-Regular, Menlo, monospace";
     decls["font-size"] = pxToRem(fx.fontSize || 12);
@@ -340,6 +404,21 @@ function buildAppearanceDecls(node, bundler) {
     decls["color"] = fx.color || "#e4e4e7";
     decls["padding"] = "0.5rem 0.625rem";
     decls["border-radius"] = pxToRem(fx.radius ?? 6);
+    decls["white-space"] = "pre-wrap";
+  } else if (node.type === "themetoggle") {
+    decls["background"] = fx.fill || "#27272a";
+    decls["color"] = fx.color || "#f4f4f5";
+    decls["border-radius"] = pxToRem(fx.radius ?? 999);
+    decls["font-size"] = pxToRem(fx.fontSize || 12);
+    decls["font-weight"] = "600";
+    decls["display"] = "flex";
+    decls["align-items"] = "center";
+    decls["justify-content"] = "center";
+    decls["gap"] = "0.375rem";
+  } else if (!isContainer && ["accordion", "beforeafter", "carousel", "product"].includes(node.type)) {
+    if (fx.fill) decls["background"] = fx.fill;
+    if (fx.color) decls["color"] = fx.color;
+    decls["border-radius"] = pxToRem(fx.radius ?? (node.type === "carousel" || node.type === "product" ? 10 : 8));
   } else if (node.type === "nav" || t === "nav") {
     decls["background"] = fx.fill || "var(--oak-bg)";
     decls["color"] = fx.color || "var(--oak-fg)";
@@ -415,7 +494,12 @@ function buildGeometryProps(node, vs, { parentLayoutMode, parentWidth, vpKey, ne
       geom["inline-size"] = `min(100%, ${vs.width || 120}px)`;
     }
     if (parentLayoutMode === "grid") {
-      if (vs.gridColSpan > 1) geom["grid-column"] = `span ${vs.gridColSpan}`;
+      if (vs.gridColSpan > 1) {
+        geom["grid-column"] = `span ${vs.gridColSpan}`;
+        if (!["percent", "cqi"].includes(sizing.widthMode) && !["%", "cqi"].includes(unitMode)) {
+          geom["inline-size"] = "100%";
+        }
+      }
       if (vs.gridRowSpan > 1) geom["grid-row"] = `span ${vs.gridRowSpan}`;
     }
   } else {
@@ -533,7 +617,7 @@ export function buildOakIR(reconciledProject) {
 
   const registerAppearanceClass = (node) => {
     const roleRaw = (node.kind === "container" && node.widgetRole) ? node.widgetRole : node.type;
-    const roleSlug = slugifyName(roleRaw === "group" ? "container" : (roleRaw === "navlink" ? "link" : roleRaw));
+    const roleSlug = slugifyName(roleRaw === "group" ? "box" : (roleRaw === "navlink" ? "link" : roleRaw));
     const { decls, hoverDecls, focusDecls } = buildAppearanceDecls(node, bundler);
     const sig = JSON.stringify({
       roleSlug,
@@ -576,15 +660,22 @@ export function buildOakIR(reconciledProject) {
     return out;
   };
 
+  const usedInstanceClasses = new Set();
+
   const buildIrNodes = (nodes, parentNode = null, page = null, modalTargetIds = new Set()) => {
+    const menus = reconciledProject.navigation?.menus || [];
     return (nodes || []).map((node) => {
       bundleNodeAssets(node);
       const appearanceClass = registerAppearanceClass(node);
       const fx = node.effects || {};
       const hoverCls = fx.hoverEffect && fx.hoverEffect !== "none" ? `oak-hover-${fx.hoverEffect}` : null;
-      const instanceClass = `acorn-${sanitizeClassId(node.id)}`;
+      const instanceClass = allocateInstanceClass(node, usedInstanceClasses);
       const isModalTarget = modalTargetIds.has(node.id);
-      const classRefs = ["oak-acorn", instanceClass, appearanceClass, hoverCls].filter(Boolean);
+      const classRefs = [instanceClass, appearanceClass, hoverCls].filter(Boolean);
+      const isNav = node.type === "nav" || node.widgetRole === "nav";
+      const navMenu = isNav
+        ? (menus.find(m => m.id === (node.menuId || node.attrs?.menuId || reconciledProject.navigation?.activeMenuId)) || menus[0])
+        : null;
 
       const vpGeoms = {};
       for (const vk of ["normal", "mobile", "wide", "xwide"]) {
@@ -596,7 +687,11 @@ export function buildOakIR(reconciledProject) {
         const needsContainerContext = (node.children || []).some(
           c => c.viewStates?.[effectiveVk]?.unitMode === "cqi" || c.viewStates?.[effectiveVk]?.sizing?.widthMode === "cqi"
         );
-        vpGeoms[vk] = buildGeometryProps(node, node.viewStates?.[effectiveVk], {
+        const rawVs = node.viewStates?.[effectiveVk];
+        const effectiveVs = (rawVs && navMenu?.sticky && rawVs.positionMode !== "fixed")
+          ? { ...rawVs, positionMode: "sticky" }
+          : rawVs;
+        vpGeoms[vk] = buildGeometryProps(node, effectiveVs, {
           parentLayoutMode,
           parentWidth,
           vpKey: effectiveVk,
@@ -630,6 +725,7 @@ export function buildOakIR(reconciledProject) {
         ...node,
         isModalTarget,
         instanceId: sanitizeClassId(node.id),
+        instanceClass,
         classRefs,
         instanceOverrides: { base: baseClean, views },
         children: node.children ? buildIrNodes(node.children, node, page, modalTargetIds) : undefined

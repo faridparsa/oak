@@ -96,15 +96,17 @@ test("Reconciler presentIn tracks MOBILE-only and NORMAL-only ACORNs without orp
   assert.equal(recMob.instanceOverrides.views.mobile.display, "flex");
   assert.equal(recMob.instanceOverrides.views.mobile.position, "absolute");
 
-  // Unified HTML contains BOTH elements -> ZERO orphaned .acorn-* selectors in styles.css
+  // Unified HTML contains BOTH elements using semantic kebab-case classes -> ZERO orphaned instance classes or .acorn-* selectors in styles.css
   const html = compiled.pages[0].html;
-  assert.ok(html.includes(`acorn-${normOnly.id}`));
-  assert.ok(html.includes("acorn-acorn_mobile_only_cta"));
-
-  const cssSelectors = new Set([...compiled.css.matchAll(/\.acorn-([a-z0-9_-]+)/gi)].map(m => m[1]));
-  for (const selId of cssSelectors) {
-    assert.ok(html.includes(`acorn-${selId}`), `Orphaned CSS selector .acorn-${selId}`);
-  }
+  assert.ok(recNorm.instanceClass && !recNorm.instanceClass.startsWith("acorn-"));
+  assert.ok(recMob.instanceClass && !recMob.instanceClass.startsWith("acorn-"));
+  assert.ok(html.includes(recNorm.instanceClass));
+  assert.ok(html.includes(recMob.instanceClass));
+  assert.equal(html.includes("oak-acorn"), false);
+  assert.equal(html.includes("oak-container"), false);
+  assert.equal(html.includes("data-oak-acorn-id"), false);
+  assert.ok(compiled.css.includes(`.${recNorm.instanceClass}`));
+  assert.ok(compiled.css.includes(`.${recMob.instanceClass}`));
 });
 
 test("OakIR deduplicates appearance classes, extracts tokens, preserves freeform parity, and emits Baseline 2026 primitives", () => {
@@ -178,11 +180,15 @@ test("Sample project aetheris-abyssal compiles cleanly across previewBuilder and
   assert.ok(css.includes("@layer reset, tokens, base, components, responsive, overrides;"));
   checkJsSyntax(js, "sample-oak-js");
 
-  // Verify zero orphaned `.acorn-*` selectors across the 3-page project
+  // Verify zero orphaned instance classes across the 3-page project
   const allHtml = pages.map(p => p.html).join("\n");
-  const cssSelectors = new Set([...css.matchAll(/\.acorn-([a-z0-9_-]+)/gi)].map(m => m[1]));
-  for (const selId of cssSelectors) {
-    assert.ok(allHtml.includes(`acorn-${selId}`), `Orphaned sample CSS selector .acorn-${selId}`);
+  const collectIrClasses = (list) => (list || []).flatMap(n => [n.instanceClass, ...collectIrClasses(n.children)]).filter(Boolean);
+  for (const pg of ir.pages) {
+    for (const clsName of collectIrClasses(pg.children)) {
+      if (css.includes(`.${clsName} {`)) {
+        assert.ok(allHtml.includes(clsName), `Orphaned sample CSS selector .${clsName}`);
+      }
+    }
   }
 
   // Secondary unsynced views (`Specimens` has 0 items on mobile/wide/xwide) stay visible (do NOT hide all normal items)
@@ -207,7 +213,11 @@ test("Sample project aetheris-abyssal compiles cleanly across previewBuilder and
   // Parity fixes verified on sample compilation:
   // 1. Sticky nav appears BEFORE later visual blocks in DOM despite high zIndex, and overflow-x uses `clip`
   const obsHtml = pages[0].html;
-  assert.ok(obsHtml.indexOf("ac_hn_nav") < obsHtml.indexOf("grp_hn_hero"));
+  const obsIr = ir.pages[0].children;
+  const navCls = obsIr.find(c => c.id === "ac_hn_nav")?.instanceClass;
+  const heroCls = obsIr.find(c => c.id === "grp_hn_hero")?.instanceClass;
+  assert.ok(navCls && heroCls);
+  assert.ok(obsHtml.indexOf(navCls) < obsHtml.indexOf(heroCls));
   assert.ok(css.includes("overflow-x: clip;"));
   assert.equal(css.includes("overflow-x: hidden;"), false);
 
@@ -218,7 +228,7 @@ test("Sample project aetheris-abyssal compiles cleanly across previewBuilder and
   assert.ok(css.includes(".oak-carousel { position: relative; overflow: clip; }"));
   assert.ok(css.includes(".oak-beforeafter { position: relative; overflow: clip;"));
   assert.ok(css.includes(".oak-product { border: 1px solid var(--oak-border); display: flex; flex-direction: column; overflow: clip; }"));
-  assert.ok(css.includes(".acorn-grp_hn_hero {") && css.includes("block-size: 23.125rem;"));
+  assert.ok(css.includes(`.${heroCls} {`) && css.includes("block-size: 23.125rem;"));
 
   // 4. Mobile-only button stays `display: none` in base layer and is not overridden by `.oak-button-*` in @layer components
   const btnCompCls = ir.styles.classes.filter(c => c.role === "button");
@@ -234,9 +244,32 @@ test("Bounding-box parity fixes keep sticky nav first in DOM even when zIndex=99
   stickyNav.zIndex = 99;
   stickyNav.widgetRole = "nav";
 
-  const { pages, css } = compileProject(studio.state.project);
+  const { pages, css, ir } = compileProject(studio.state.project);
   const html = pages[0].html;
-  assert.ok(html.indexOf(stickyNav.id) < html.indexOf(below.id));
+  const stickyCls = ir.pages[0].children.find(c => c.id === stickyNav.id)?.instanceClass;
+  const belowCls = ir.pages[0].children.find(c => c.id === below.id)?.instanceClass;
+  assert.ok(html.indexOf(stickyCls) < html.indexOf(belowCls));
   assert.ok(css.includes("overflow-x: clip;"));
   assert.ok(css.includes(`block-size: ${(100 / 16).toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}rem;`));
+});
+
+test("Full-bleed viewport >1440px, Studio-to-Browser parity rules, and accessible keyboard tabs compile cleanly", () => {
+  const studio = createStudioState();
+  const page = getPageAcorns(studio.state.project.root)[0];
+  page.background = { color: "#0f172a" };
+  studio.addHtmlElementAcorn("heading", { x: 40, y: 40, overrides: { name: "Hero Banner Section", text: "Hello" }, isClick: false });
+  studio.addHtmlElementAcorn("image", { x: 40, y: 120, overrides: { name: "Hero Image", shadow: true }, isClick: false });
+  studio.addHtmlElementAcorn("tabs", { x: 40, y: 240, isClick: false });
+
+  const { pages, css, js, ir } = compileProject(studio.state.project);
+  const html = pages[0].html;
+  assert.ok(!css.includes("max-inline-size: 90rem"));
+  assert.ok(css.includes("body:has(> .page-"));
+  assert.ok(css.includes(".hero-banner-section"));
+  assert.ok(css.includes(".oak-tab-panel[hidden] { display: none; }"));
+  assert.ok(css.includes("box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);"));
+  assert.ok(css.includes("line-height: 1.2;"));
+  assert.ok(js.includes("ArrowRight") && js.includes("ArrowLeft") && js.includes("Home") && js.includes("End"));
+  assert.equal(html.includes("data-oak-acorn-id"), false);
+  assert.ok(ir.pages[0].children.some(c => c.instanceClass === "hero-banner-section"));
 });

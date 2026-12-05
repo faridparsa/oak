@@ -324,6 +324,7 @@ function collectExpectedBoxes(page, vpKey, irPage) {
 
       out.set(uid, {
         uid,
+        instanceClass: irNode?.instanceClass || null,
         name: node.name || uid,
         type: leafChild ? leafChild.type : (node.widgetRole || node.type),
         layoutMode: isContainer ? (node.layout?.mode || "freeform") : "leaf",
@@ -401,6 +402,12 @@ async function runBoundingBoxParityBenchmark(project, label) {
         await browser.cdp("Page.navigate", { url: `http://127.0.0.1:${port}/${compPage.filename}` }, browser.sessionId);
         await loadPromise;
 
+        const expectedMap = collectExpectedBoxes(rawPage, vpKey, irPage);
+        const classLookup = Array.from(expectedMap.entries()).map(([uid, meta]) => ({
+          uid,
+          cls: meta.instanceClass
+        })).filter(x => x.cls);
+
         const evalRes = await browser.cdp("Runtime.evaluate", {
           awaitPromise: true,
           returnByValue: true,
@@ -409,12 +416,15 @@ async function runBoundingBoxParityBenchmark(project, label) {
             await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
             const pageEl = document.querySelector(".oak-page");
             const pr = pageEl ? pageEl.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: 0 };
-            const nodes = Array.from(document.querySelectorAll("[data-oak-acorn-id]")).map(el => {
+            const targets = ${JSON.stringify(classLookup)};
+            const nodes = targets.map(({ uid, cls }) => {
+              const el = document.querySelector('.' + cls);
+              if (!el) return null;
               const cs = getComputedStyle(el);
               if (cs.display === "none") return null;
               const r = el.getBoundingClientRect();
               return {
-                uid: el.getAttribute("data-oak-acorn-id"),
+                uid,
                 tag: el.tagName.toLowerCase(),
                 position: cs.position,
                 marginTop: parseFloat(cs.marginTop) || 0,
@@ -429,7 +439,6 @@ async function runBoundingBoxParityBenchmark(project, label) {
         }, browser.sessionId);
 
         const measured = evalRes.result.value;
-        const expectedMap = collectExpectedBoxes(rawPage, vpKey, irPage);
         let vpChecked = 0;
         let vpWithin1px = 0;
         let vpMaxDelta = 0;

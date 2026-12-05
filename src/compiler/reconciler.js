@@ -15,7 +15,7 @@ import {
 } from "../core/schema.js";
 
 const APPEARANCE_KEYS = [
-  "fill", "color", "stroke", "borderWidth", "borderColor", "radius", "boxShadow", "opacity",
+  "fill", "color", "stroke", "borderWidth", "borderColor", "radius", "boxShadow", "shadow", "opacity",
   "backdropBlur", "filterBlur", "filterGrayscale", "gradientEnabled", "gradientStart",
   "gradientEnd", "gradientDir", "fontFamily", "fontSize", "fontWeight", "textAlign",
   "lineHeight", "letterSpacing", "objectFit", "objectPosition", "brightness", "contrast",
@@ -243,7 +243,7 @@ export function reconcileProject(project) {
       id: rawPage.id,
       name: rawPage.name || "Page",
       slug: rawPage.slug || "",
-      maxWidth: rawPage.maxWidth || "1440px",
+      maxWidth: rawPage.maxWidth || "100%",
       padding: Number(rawPage.padding || 0),
       overflowX: rawPage.overflowX || "hidden",
       smoothScroll: rawPage.smoothScroll !== false,

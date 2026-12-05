@@ -4,6 +4,18 @@
 
 Meaningful changes only. Keep entries chronological; do not rewrite old history.
 
+## 2026-12-05
+
+### Added & Fixed (Studio-to-Export E2E Audit & Systemic Compiler Parity)
+- Added real-browser UI-driven Chrome CDP E2E audit harness `scripts/studio-e2e-audit.mjs` driving Studio strictly via clicks, drags, flyouts, Inspector controls, `FOCUS`/`GO BACK`, Sitemap page creation, 4 `VIEW` pills, `Sync`, live `PREVIEW` `<iframe srcdoc>`, and `.zip` static export across 3 pages and 5 viewports (`390px`, `960px`, `1280px`, `1440px`, `1920px`) — `138/138` checks passing with zero console or runtime errors.
+- Fixed `src/compiler/previewBuilder.js` `inlineDocForSrcdoc()` `String.prototype.replace()` `$'` expansion bug (`Subtotal: $'` in `oak.js` injecting trailing HTML inside `<script>`) by using callback replacers so `<iframe srcdoc>` executes `oak.js` reliably without syntax errors.
+- Added `.oak-tab-panel[hidden] { display: none; }` (`src/compiler/cssEmitter.js`), roving `tabindex`, and `ArrowRight`/`ArrowLeft`/`ArrowUp`/`ArrowDown`/`Home`/`End` keyboard navigation on `[data-oak-tabs]` (`src/compiler/htmlEmitter.js`), plus updated `dismiss-parent` host lookup cleanly without `.oak-container`.
+- Removed the default `1440px` / `90rem` ceiling (`src/core/schema.js`, `src/compiler/reconciler.js`, `src/compiler/cssEmitter.js`) defaulting `page.maxWidth` to `"100%"` and emitting `page.background` onto `body:has(> .page-*)` for full-bleed viewport rendering above `1440px` (verified at `1920px`).
+- Replaced `.acorn-<id>` selectors with unique kebab-case semantic class names derived from `node.name` (`allocateInstanceClass()` in `src/compiler/irBuilder.js`), removed redundant `oak-acorn` / `oak-container` classes (using `oak-box-*` for container appearance classes), and restricted `data-oak-acorn-id` attributes strictly to `isModalTarget` elements.
+- Fixed Studio-to-Browser parity across `reconciler.js`, `irBuilder.js`, and `cssEmitter.js`: propagated `shadow` on `image`, default `line-height: 1.2` on `heading`, `text-decoration: underline` on `navlink`, default `1px solid` borders on `shape`/`circle`, `white-space: pre-wrap` on `code`, table theme/rounded-corner fidelity, form input/media styling, `overflow: clip` on freeform containers, `menu.sticky` effective sticky geometry + DOM hoisting, and `inline-size: 100%` when `gridColSpan > 1`.
+- Fixed `.tm-stage.brush-mode #canvas > * { pointer-events: none !important; }` in `src/styles/studio.css` so active Acorn resize/drag handles no longer intercept clicks when adding elements in `add-acorn` tool mode.
+- Updated `tests/feature-012-oak-compiler-ir.test.js` (`61/61` tests passing) and `scripts/benchmark-compiler.mjs` (50/50 = 100% freeform root `<= 1px` parity; exit 0).
+
 ## 2026-12-04
 
 ### Fixed (Oak Compiler Bounding-Box Parity)

@@ -46,7 +46,7 @@ export function makeViewAcorn(pageId, viewKey, zIndex) {
 export function ensurePageMetadata(page) {
   if (!page || typeof page !== "object") return page;
   page.slug = typeof page.slug === "string" ? page.slug : "";
-  page.maxWidth = page.maxWidth || "1440px";
+  page.maxWidth = page.maxWidth || "100%";
   page.padding = Number.isFinite(Number(page.padding)) ? Number(page.padding) : 0;
   page.overflowX = page.overflowX === "visible" ? "visible" : "hidden";
   page.smoothScroll = page.smoothScroll !== false;

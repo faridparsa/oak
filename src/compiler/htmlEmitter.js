@@ -159,7 +159,8 @@ function renderNavMarkup(node, currentPageId, pageHrefMap, navigation, indent, c
     ? ` data-oak-reveal="${escapeHtml(node.effects.scrollReveal)}"`
     : "";
 
-  return `${indent}<nav class="${cls}" data-oak-acorn-id="${escapeHtml(node.id)}" aria-label="${escapeHtml(menu.name || node.name || "Primary navigation")}"${revealAttr}>
+  const acornAttr = node.isModalTarget ? ` data-oak-acorn-id="${escapeHtml(node.id)}"` : "";
+  return `${indent}<nav class="${cls}"${acornAttr} aria-label="${escapeHtml(menu.name || node.name || "Primary navigation")}"${revealAttr}>
 ${indent}  <div class="oak-nav-brand">${escapeHtml(brandLabel)}</div>
 ${indent}  <button type="button" class="oak-nav-toggle oak-nav-ovf-${navId}" aria-expanded="false" aria-controls="nav-panel-${navId}">${toggleLabel}</button>
 ${indent}  <div class="oak-nav-panel oak-nav-panel-${navId}" id="nav-panel-${navId}">${drawerCloseBtn}
@@ -170,14 +171,22 @@ ${indent}  </div>
 ${indent}</nav>`;
 }
 
-function sortNodesForDom(nodes, isFreeformScope = true) {
+function resolveNodeMenu(node, navigation) {
+  const menus = navigation?.menus || [];
+  const menuId = node.menuId || node.attrs?.menuId || navigation?.activeMenuId;
+  return menus.find(m => m.id === menuId) || menus[0] || null;
+}
+
+function sortNodesForDom(nodes, isFreeformScope = true, navigation = null) {
   const getBox = (n) => (n.viewStates?.normal?.present ? n.viewStates.normal : (n.viewStates?.mobile || n.viewStates?.wide || n.viewStates?.xwide || {}));
   return [...(nodes || [])].sort((a, b) => {
     const av = getBox(a);
     const bv = getBox(b);
     if (isFreeformScope) {
-      const aTopSticky = av.positionMode === "sticky" && (av.y || 0) <= 24 ? 0 : 1;
-      const bTopSticky = bv.positionMode === "sticky" && (bv.y || 0) <= 24 ? 0 : 1;
+      const aSticky = av.positionMode === "sticky" || ((a.type === "nav" || a.widgetRole === "nav") && resolveNodeMenu(a, navigation)?.sticky);
+      const bSticky = bv.positionMode === "sticky" || ((b.type === "nav" || b.widgetRole === "nav") && resolveNodeMenu(b, navigation)?.sticky);
+      const aTopSticky = aSticky && (av.y || 0) <= 24 ? 0 : 1;
+      const bTopSticky = bSticky && (bv.y || 0) <= 24 ? 0 : 1;
       if (aTopSticky !== bTopSticky) return aTopSticky - bTopSticky;
       const dy = (av.y || 0) - (bv.y || 0);
       if (dy !== 0) return dy;
@@ -196,7 +205,7 @@ function renderIrNodeHtml(node, currentPageId, pageHrefMap, navigation, ctx, ind
   const revealAttr = fx.scrollReveal && fx.scrollReveal !== "none"
     ? ` data-oak-reveal="${escapeHtml(fx.scrollReveal)}"`
     : "";
-  const acornIdAttr = ` data-oak-acorn-id="${escapeHtml(node.id)}"`;
+  const acornIdAttr = node.isModalTarget ? ` data-oak-acorn-id="${escapeHtml(node.id)}"` : "";
   const customAria = attrs.ariaLabel || node.ariaLabel || "";
   const customAriaAttr = customAria ? ` aria-label="${escapeHtml(customAria)}"` : "";
   const linkHref = node.linkTo && pageHrefMap.get(node.linkTo)
@@ -336,7 +345,7 @@ ${indent}</article>`;
           })
         : visKids.map((k, idx) => ({ label: k.name || `Tab ${idx + 1}`, bodyKids: [k] }));
       const tabBtnsHtml = tabsData.map((td, idx) =>
-        `${indent}    <button type="button" role="tab" class="oak-tab-btn${idx === 0 ? " is-active" : ""}" aria-selected="${idx === 0 ? "true" : "false"}" data-tab-idx="${idx}">${escapeHtml(td.label)}</button>`
+        `${indent}    <button type="button" role="tab" class="oak-tab-btn${idx === 0 ? " is-active" : ""}" aria-selected="${idx === 0 ? "true" : "false"}" tabindex="${idx === 0 ? "0" : "-1"}" data-tab-idx="${idx}">${escapeHtml(td.label)}</button>`
       ).join("\n");
       const panelsHtml = tabsData.map((td, idx) => {
         const body = td.bodyKids
@@ -380,7 +389,7 @@ ${indent}</section>`;
         .map(c => renderIrNodeHtml(c, currentPageId, pageHrefMap, navigation, ctx, indent + "  "))
         .filter(Boolean)
         .join("\n");
-      const cls = nodeClassString(node, ["oak-container", "oak-alert"]);
+      const cls = nodeClassString(node, ["oak-alert"]);
       inner = `${indent}<div class="${cls}"${acornIdAttr} role="alert"${revealAttr}>\n${kidsHtml}\n${indent}</div>`;
     } else {
       const isForm = containerHasInputs(node) || Boolean(node.formAction);
@@ -395,7 +404,7 @@ ${indent}</section>`;
         const actionAttr = node.formAction ? ` action="${escapeHtml(node.formAction)}"` : ' data-oak-inline-form="true"';
         const methodAttr = ` method="${escapeHtml(node.formMethod || "POST")}"`;
         const successMsg = escapeHtml(node.formSuccessMsg || "Thank you! Submission received.");
-        const cls = nodeClassString(node, ["oak-container", "oak-form"]);
+        const cls = nodeClassString(node, ["oak-form"]);
         inner = `${indent}<form class="${cls}"${acornIdAttr} aria-label="${escapeHtml(customAria || node.name)}"${actionAttr}${methodAttr}${revealAttr}>\n${childrenHtml}\n${indent}  <div class="oak-form-status" role="status" aria-live="polite" style="display:none;">${successMsg}</div>\n${indent}</form>`;
       } else {
         const vsNorm = node.viewStates?.normal || {};
@@ -403,7 +412,7 @@ ${indent}</section>`;
           ? "header"
           : (node.isModalTarget && !vsNorm.visible ? "dialog" : "section");
         const tag = SEMANTIC_CONTAINER_TAGS.has(node.semanticTag) ? node.semanticTag : fallbackTag;
-        const cls = nodeClassString(node, ["oak-container", tag === "dialog" ? "oak-dialog" : ""]);
+        const cls = nodeClassString(node, [tag === "dialog" ? "oak-dialog" : ""]);
         inner = `${indent}<${tag} class="${cls}"${acornIdAttr} aria-label="${escapeHtml(customAria || node.name)}"${revealAttr}>\n${childrenHtml}\n${indent}</${tag}>`;
       }
     }
@@ -475,7 +484,7 @@ ${indent}</section>`;
     const targetId = attrs.targetAcornId || "";
     const modalAttr = action === "toggle-modal" && targetId ? ` data-oak-target="${escapeHtml(targetId)}"` : "";
     const btnCls = nodeClassString(node, ["oak-btn", `oak-btn--${variant}`]);
-    const iconHtml = variant === "icon" ? `<span class="oak-btn-icon">${escapeHtml(attrs.icon || "*")}</span> ` : "";
+    const iconHtml = variant === "icon" ? `<span class="oak-btn-icon">${escapeHtml(attrs.icon || "✦")}</span> ` : "";
     if (attrs.downloadUrl) {
       inner = `${indent}<a class="${btnCls}"${acornIdAttr} href="${escapeHtml(attrs.downloadUrl)}" download${customAriaAttr}${revealAttr}>${iconHtml}${escapeHtml(node.text || "Download")}</a>`;
     } else if (linkHref && !["toggle-theme", "dismiss-parent", "submit-form", "toggle-modal"].includes(action)) {
@@ -654,8 +663,14 @@ export function buildOakRuntimeJs() {
     "      var act = btn.getAttribute('data-oak-btn-action');",
     "      if (act === 'toggle-theme') setDarkTheme(!document.documentElement.classList.contains('oak-dark'));",
     "      else if (act === 'dismiss-parent') {",
-    "        var host = btn.closest('.oak-alert, .oak-container');",
-    "        if (host) host.style.display = 'none';",
+    "        var host = btn.closest('.oak-alert, dialog, [data-oak-acorn-id], section, article, aside, form') || btn.parentElement;",
+    "        if (host) {",
+    "          if (host.tagName === 'DIALOG' && host.close) host.close();",
+    "          else if (host.classList.contains('oak-target-modal-open')) {",
+    "            host.classList.remove('oak-target-modal-open');",
+    "            var bdClose = document.getElementById('oak-target-backdrop'); if (bdClose) bdClose.classList.remove('open');",
+    "          } else host.style.display = 'none';",
+    "        }",
     "      } else if (act === 'toggle-modal') {",
     "        var tid = btn.getAttribute('data-oak-target');",
     "        var tgt = tid ? document.querySelector('[data-oak-acorn-id=\"' + tid + '\"]') : null;",
@@ -681,12 +696,33 @@ export function buildOakRuntimeJs() {
     "  }",
     "",
     "  document.querySelectorAll('[data-oak-tabs]').forEach(function (tabs) {",
-    "    var btns = tabs.querySelectorAll('.oak-tab-btn');",
-    "    var panels = tabs.querySelectorAll('.oak-tab-panel');",
+    "    var btns = Array.prototype.slice.call(tabs.querySelectorAll('.oak-tab-btn'));",
+    "    var panels = Array.prototype.slice.call(tabs.querySelectorAll('.oak-tab-panel'));",
+    "    function activateTab(idx, shouldFocus) {",
+    "      if (!btns.length) return;",
+    "      var targetIdx = (idx + btns.length) % btns.length;",
+    "      btns.forEach(function (x, i) {",
+    "        var active = i === targetIdx;",
+    "        x.classList.toggle('is-active', active);",
+    "        x.setAttribute('aria-selected', active ? 'true' : 'false');",
+    "        x.setAttribute('tabindex', active ? '0' : '-1');",
+    "      });",
+    "      panels.forEach(function (p, i) {",
+    "        var active = i === targetIdx;",
+    "        p.classList.toggle('is-active', active);",
+    "        p.hidden = !active;",
+    "      });",
+    "      if (shouldFocus && btns[targetIdx] && btns[targetIdx].focus) btns[targetIdx].focus();",
+    "    }",
     "    btns.forEach(function (b, idx) {",
-    "      b.addEventListener('click', function () {",
-    "        btns.forEach(function (x, i) { x.classList.toggle('is-active', i === idx); x.setAttribute('aria-selected', i === idx ? 'true' : 'false'); });",
-    "        panels.forEach(function (p, i) { p.classList.toggle('is-active', i === idx); p.hidden = i !== idx; });",
+    "      b.addEventListener('click', function () { activateTab(idx, false); });",
+    "      b.addEventListener('keydown', function (e) {",
+    "        var next = null;",
+    "        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = idx + 1;",
+    "        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = idx - 1;",
+    "        else if (e.key === 'Home') next = 0;",
+    "        else if (e.key === 'End') next = btns.length - 1;",
+    "        if (next !== null) { e.preventDefault(); activateTab(next, true); }",
     "      });",
     "    });",
     "  });",
@@ -752,7 +788,7 @@ export function emitPagesAndRuntime(ir) {
       inForm: false
     };
 
-    const bodyNodes = sortNodesForDom((page.children || []).filter(isNodeVisibleAnywhere), true)
+    const bodyNodes = sortNodesForDom((page.children || []).filter(isNodeVisibleAnywhere), true, ir.navigation)
       .map(c => renderIrNodeHtml(c, page.id, pageHrefMap, ir.navigation, ctx, "    "))
       .filter(Boolean)
       .join("\n");

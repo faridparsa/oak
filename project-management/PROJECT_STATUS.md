@@ -4,10 +4,10 @@
 - **Project:** oak
 - **Overall status:** v1.0 Verified (FEATURE-001 through FEATURE-012 implemented and tested)
 - **Current phase:** v1.0 Complete — Ready for interactive browser use or v1.5 planning
-- **Current focus:** FEATURE-012 (Unified 3-Stage Oak Compiler, Typed `OakIR` v1, Layered `@layer` CSS, Baseline 2024-2026 HTML & `oak.js`, Unified Preview/Export) verified
-- **Last updated:** 2026-12-04
-- **Last commit:** `cc6107f` (compiler parity fixes commit pending)
-- **Last test run:** `export PATH="/opt/homebrew/bin:$PATH" && find src -name '*.js' -exec node --check {} + && node --test tests/feature-*.test.js` — PASS (60/60 tests passed, 0 failed; all `src/**/*.js` syntax checks OK) on 2026-12-04
+- **Current focus:** Studio-to-Export Real-Browser Audit & Systemic Compiler Parity Fixes (`OakIR` semantic classes, `.oak-tab-panel[hidden]` + keyboard nav, Preview `<iframe srcdoc>` `$'` fix, >1440px full-bleed `body` background & `100%` max-width default, Studio-to-Browser visual parity, and 138-check headless Chrome E2E verification) verified
+- **Last updated:** 2026-12-05
+- **Last commit:** `3e10dc5` (commit pending)
+- **Last test run:** `find src scripts -name '*.js' -o -name '*.mjs' | xargs node --check && node --test tests/feature-*.test.js` (PASS: 61/61 tests passed, 0 failed) + `node scripts/studio-e2e-audit.mjs` (PASS: 138/138 real-Chrome UI-to-Export checks passed, 0 failed) + `node scripts/benchmark-compiler.mjs` (exit 0) on 2026-12-05
 
 ## Progress
 - [x] Initial folder and README structure created

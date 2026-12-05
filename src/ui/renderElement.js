@@ -1,3 +1,5 @@
+import { VIEWPORTS } from "../core/constants.js";
+
 /**
  * Shared HTML element visual renderer for Canvas Acorns and nested Container previews.
  * Note: Freehand Brush is deferred post-v1.0.
@@ -80,11 +82,21 @@ function renderNavVisual(targetEl, node, ctx = {}) {
     brandLabel: "oak Site",
     orientation: "horizontal",
     mobileMode: "dots",
+    collapseAt: 768,
+    includeSearch: false,
+    searchPlaceholder: "Search...",
+    mobileCtaPlacement: "header",
     cta: { label: "Get Started" },
     items: [{ label: "Home", children: [] }]
   };
   const isVertical = menu.orientation === "vertical";
-  const isMobile = ctx.viewport === "mobile" || (node.width && node.width <= 460);
+  const collapseAt = [640, 768, 960, 1024].includes(Number(menu.collapseAt)) ? Number(menu.collapseAt) : 768;
+  const vpWidth = ctx.viewport ? (VIEWPORTS[ctx.viewport]?.width || node.width || 960) : (node.width || 960);
+  const isCollapsed = !isVertical && (
+    ctx.viewport === "mobile" ||
+    vpWidth <= collapseAt ||
+    Boolean(node.width && node.width <= Math.min(460, collapseAt))
+  );
   const bg = node.fill || "#ffffff";
   const fg = node.color || "#18181b";
 
@@ -94,47 +106,58 @@ function renderNavVisual(targetEl, node, ctx = {}) {
   targetEl.style.border = node.borderWidth
     ? `${node.borderWidth}px solid ${node.borderColor || "#e2e8f0"}`
     : "1px solid #e2e8f0";
-  targetEl.style.display = "flex";
-  targetEl.style.flexDirection = isVertical ? "column" : "row";
-  targetEl.style.alignItems = isVertical ? "stretch" : "center";
-  targetEl.style.justifyContent = isVertical ? "flex-start" : "space-between";
   targetEl.style.padding = isVertical ? "14px 12px" : "0 14px";
   targetEl.style.gap = isVertical ? "10px" : "12px";
   targetEl.style.overflow = "hidden";
 
-  const items = menu.items || [];
-  const visibleItems = isMobile && !isVertical
-    ? items.slice(0, menu.mobileMode === "bottom-tabs" ? 4 : 2)
-    : items;
-  const overflowBadge = isMobile && !isVertical
-    ? (menu.mobileMode === "drawer" || menu.mobileMode === "hamburger"
-      ? `<span style="padding:3px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;">&#9776;</span>`
-      : menu.mobileMode === "bottom-tabs"
-        ? `<span style="font-size:10px;color:#2563eb;font-weight:600;">Tabs</span>`
-        : `<span style="padding:2px 7px;border:1px solid #cbd5e1;border-radius:999px;font-size:12px;font-weight:700;">&middot;&middot;&middot;</span>`)
-    : "";
+  if (isVertical) {
+    targetEl.style.display = "flex";
+    targetEl.style.flexDirection = "column";
+    targetEl.style.alignItems = "stretch";
+    targetEl.style.justifyContent = "flex-start";
+    targetEl.style.gridTemplateColumns = "";
+  } else {
+    targetEl.style.display = "grid";
+    targetEl.style.gridTemplateColumns = "auto 1fr auto";
+    targetEl.style.flexDirection = "";
+    targetEl.style.alignItems = "center";
+    targetEl.style.justifyContent = "";
+  }
 
-  const linksHtml = visibleItems.map(it => {
+  const items = menu.items || [];
+  const linksHtml = items.map(it => {
     const hasSub = Array.isArray(it.children) && it.children.length > 0;
     return `<span style="font-size:${node.fontSize || 13}px;font-weight:${node.fontWeight || "500"};color:${fg};white-space:nowrap;display:inline-flex;align-items:center;gap:3px;">${escapeHtml(it.label)}${hasSub ? " &#9662;" : ""}</span>`;
   }).join("");
 
-  const ctaHtml = menu.cta?.label
+  const searchPreviewHtml = menu.includeSearch
+    ? `<span class="oak-nav-search-preview" style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border:1px solid #cbd5e1;border-radius:999px;font-size:11px;color:#64748b;background:rgba(148,163,184,0.08);white-space:nowrap;">${escapeHtml(menu.searchPlaceholder || "Search...")}</span>`
+    : "";
+
+  const searchBtnPreviewHtml = isCollapsed && menu.includeSearch
+    ? `<span class="oak-nav-search-btn" style="padding:3px 7px;border:1px solid #cbd5e1;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;" title="Search"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>`
+    : "";
+
+  const showCtaInHeader = Boolean(menu.cta?.label) && (!isCollapsed || menu.mobileCtaPlacement !== "drawer");
+  const ctaHtml = showCtaInHeader
     ? `<span style="background:#2563eb;color:#fff;padding:5px 10px;border-radius:6px;font-size:11.5px;font-weight:600;white-space:nowrap;text-align:center;">${escapeHtml(menu.cta.label)}</span>`
     : "";
   const themeHtml = menu.includeThemeToggle
     ? `<span class="oak-nav-theme-pill" style="background:#27272a;color:#f4f4f5;padding:4px 9px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;">&#9790; Dark</span>`
     : "";
+  const toggleBadge = isCollapsed
+    ? (menu.mobileMode === "bottom-tabs"
+      ? `<span style="font-size:10px;color:#2563eb;font-weight:600;">Tabs</span>`
+      : `<span style="padding:3px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;">&#9776;</span>`)
+    : "";
 
-  targetEl.innerHTML = `
-    <span class="oak-nav-brand-text" style="font-weight:700;font-size:${Math.max(13, (node.fontSize || 13) + 1)}px;color:${fg};white-space:nowrap;">${escapeHtml(menu.brandLabel || "oak Site")}</span>
-    <div style="display:flex;flex-direction:${isVertical ? "column" : "row"};align-items:${isVertical ? "flex-start" : "center"};gap:${isVertical ? "8px" : "14px"};flex:1;justify-content:${isVertical ? "flex-start" : "center"};overflow:hidden;">
-      ${linksHtml}
-      ${overflowBadge}
-    </div>
-    ${themeHtml}
-    ${ctaHtml}
-  `;
+  const startHtml = `<div class="oak-nav-start" style="display:flex;align-items:center;"><span class="oak-nav-brand-text" style="font-weight:700;font-size:${Math.max(13, (node.fontSize || 13) + 1)}px;color:${fg};white-space:nowrap;">${escapeHtml(menu.brandLabel || "oak Site")}</span></div>`;
+  const centerHtml = isCollapsed
+    ? `<div class="oak-nav-center" style="display:none;"></div>`
+    : `<div class="oak-nav-center" style="display:flex;flex-direction:${isVertical ? "column" : "row"};align-items:${isVertical ? "flex-start" : "center"};gap:${isVertical ? "8px" : "14px"};justify-content:${isVertical ? "flex-start" : "center"};min-width:0;overflow:hidden;">${linksHtml}${searchPreviewHtml}</div>`;
+  const endHtml = `<div class="oak-nav-end" style="display:flex;flex-direction:${isVertical ? "column" : "row"};align-items:${isVertical ? "stretch" : "center"};gap:8px;${isVertical ? "" : "justify-self:end;"}">${searchBtnPreviewHtml}${themeHtml}${ctaHtml}${toggleBadge}</div>`;
+
+  targetEl.innerHTML = `${startHtml}${centerHtml}${endHtml}`;
 }
 
 export function applyHtmlNodeVisual(targetEl, node, ctx = {}) {

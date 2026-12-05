@@ -132,6 +132,10 @@ export function createDefaultNavigation(homePageId = "page_home") {
         autoSyncPages: false,
         includeThemeToggle: false,
         mobileMode: "dots",
+        collapseAt: 768,
+        includeSearch: false,
+        searchPlaceholder: "Search...",
+        mobileCtaPlacement: "header",
         brandLabel: "oak Site",
         cta: { label: "Get Started", linkTo: "", href: "" },
         items: [
@@ -151,6 +155,7 @@ export function ensureProjectNavigation(project) {
   }
   project.navigation.menus = project.navigation.menus.map((m, idx) => {
     const rawMode = m.mobileMode === "hamburger" ? "drawer" : m.mobileMode;
+    const parsedCollapse = Number(m.collapseAt);
     m.id = m.id || `nav_${idx + 1}`;
     m.name = m.name || `Menu ${idx + 1}`;
     m.orientation = m.orientation === "vertical" ? "vertical" : "horizontal";
@@ -158,6 +163,10 @@ export function ensureProjectNavigation(project) {
     m.autoSyncPages = Boolean(m.autoSyncPages);
     m.includeThemeToggle = Boolean(m.includeThemeToggle);
     m.mobileMode = ["drawer", "dots", "bottom-tabs"].includes(rawMode) ? rawMode : "dots";
+    m.collapseAt = [640, 768, 960, 1024].includes(parsedCollapse) ? parsedCollapse : 768;
+    m.includeSearch = Boolean(m.includeSearch);
+    m.searchPlaceholder = typeof m.searchPlaceholder === "string" && m.searchPlaceholder.trim() ? m.searchPlaceholder : "Search...";
+    m.mobileCtaPlacement = m.mobileCtaPlacement === "drawer" ? "drawer" : "header";
     m.brandLabel = m.brandLabel ?? "oak Site";
     m.cta = {
       label: m.cta?.label ?? "",

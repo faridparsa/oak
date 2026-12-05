@@ -423,16 +423,20 @@ async function main() {
     await setInputUi(browser, sid, "#insp-pg-bgcol", "#f8fafc");
     rec.pass("Page 1 metadata: name=Home, maxWidth=100%, viewHeight=2800, bg=#f8fafc");
 
-    // 1. Add Top Sticky Navbar via UI + edit Navigation panel
+    // 1. Add Top Sticky Navbar via UI + edit Navigation panel (breakpoint 768px, search, dropdown submenu)
     await clickUi(browser, sid, `[data-flyout="fly-nav"]`);
     await clickUi(browser, sid, `[data-add-nav="top-bar"]`);
     await setInputUi(browser, sid, "#nav-brand", "Oak Audit");
     await setInputUi(browser, sid, "#nav-sticky", true, "change");
     await setInputUi(browser, sid, "#nav-include-theme", true, "change");
+    await setInputUi(browser, sid, "#nav-include-search", true, "change");
     await setInputUi(browser, sid, "#nav-mobile-mode", "drawer", "change");
+    await setInputUi(browser, sid, "#nav-collapse-at", "768", "change");
+    await setInputUi(browser, sid, "#nav-mobile-cta-placement", "drawer", "change");
     await setInputUi(browser, sid, "#nav-cta-label", "Join Audit");
+    await evalJs(browser, sid, `document.querySelector('.nav-add-sub')?.click()`);
     await clickUi(browser, sid, "#rtab-properties");
-    rec.pass("Nav Preset: top-bar + sticky + theme-toggle + drawer + CTA via Navigation panel");
+    rec.pass("Nav Preset v2: top-bar + sticky + search + collapseAt=768 + drawer CTA + theme-toggle + dropdown");
 
     // 2. Add & configure all HTML Leaf Element types on Page 1
     // Headings (h1 + h2)
@@ -950,12 +954,19 @@ async function main() {
       // Theme toggle
       doc.querySelector('[data-oak-theme-toggle]')?.click();
       const isDark = doc.documentElement.classList.contains('oak-dark');
-      return { modalOpen, formShown, lbOpen, isDark };
+      // Single nav list & popover toggle aria-expanded
+      const navListCount = doc.querySelectorAll('.oak-nav .oak-nav-list').length;
+      const popBtn = doc.querySelector('.oak-nav [popovertarget]');
+      popBtn?.click();
+      const popExpanded = popBtn?.getAttribute('aria-expanded');
+      return { modalOpen, formShown, lbOpen, isDark, navListCount, popExpanded };
     })()`, pvFrameHandle.ctx);
     rec.assert(pvHomeAudit.modalOpen, "Preview Button toggle-modal opens hidden container modal");
     rec.assert(pvHomeAudit.formShown, "Preview Form submit-form displays status confirmation");
     rec.assert(pvHomeAudit.lbOpen, "Preview Lightbox image opens <dialog id=oak-lightbox>");
     rec.assert(pvHomeAudit.isDark, "Preview Theme toggle activates .oak-dark mode");
+    rec.assert(pvHomeAudit.navListCount === 1, "Preview Nav v2 renders single <ul class='oak-nav-list'>");
+    rec.assert(pvHomeAudit.popExpanded === "true", "Preview Nav v2 popover toggle syncs aria-expanded=true", pvHomeAudit.popExpanded);
 
     await browser.cdp("Target.closeTarget", { targetId: pvTargetId });
 
@@ -1136,20 +1147,83 @@ async function main() {
       }
     }
 
-    // Check 390px mobile drawer & masonry 1-col collapse on Home (`index.html`)
+    // Check 390px mobile drawer (<dialog> showModal + Escape close + search toggle + 44px tap targets) & masonry 1-col collapse on Home (`index.html`)
     await browser.cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: true }, expSid);
     await waitMs(100);
     const mobileHomeParity = await evalJs(browser, expSid, `(() => {
       const m = document.querySelector('.masonry-wall');
       const mCols = m ? getComputedStyle(m).columnCount : null;
-      const tog = document.querySelector('.oak-nav-toggle');
+      const nav = document.querySelector('.oak-nav');
+      const drawer = nav?.querySelector('dialog.oak-nav-drawer');
+      const tog = nav?.querySelector('.oak-nav-toggle');
+      const togRect = tog?.getBoundingClientRect();
+      const searchBtn = nav?.querySelector('.oak-nav-search-btn');
+      searchBtn?.click();
+      const searchOpen = nav?.classList.contains('is-search-open') && searchBtn?.getAttribute('aria-expanded') === 'true' && document.activeElement?.classList.contains('oak-nav-search-input');
       tog?.click();
-      const navOpen = document.querySelector('.oak-nav')?.classList.contains('is-open');
-      document.querySelector('.oak-nav-drawer-close')?.click();
-      const navClosed = !document.querySelector('.oak-nav')?.classList.contains('is-open');
-      return { mCols, navOpen, navClosed };
+      const navOpen = Boolean(drawer?.open && tog?.getAttribute('aria-expanded') === 'true');
+      return {
+        mCols,
+        tog44: Boolean(togRect && togRect.width >= 44 && togRect.height >= 44),
+        searchOpen,
+        navOpen
+      };
     })()`);
-    rec.assert(mobileHomeParity.mCols === "1" && mobileHomeParity.navOpen && mobileHomeParity.navClosed, "Mobile 390px Parity: masonry collapses to 1-col & drawer toggles open/close", JSON.stringify(mobileHomeParity));
+    // Dispatch real Escape key via CDP Input to close native modal <dialog>
+    await browser.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, expSid);
+    await browser.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, expSid);
+    await waitMs(50);
+    const afterEscDrawer = await evalJs(browser, expSid, `(() => {
+      const nav = document.querySelector('.oak-nav');
+      const drawer = nav?.querySelector('dialog.oak-nav-drawer');
+      const tog = nav?.querySelector('.oak-nav-toggle');
+      return { open: Boolean(drawer?.open), expanded: tog?.getAttribute('aria-expanded') };
+    })()`);
+    rec.assert(mobileHomeParity.mCols === "1" && mobileHomeParity.navOpen, "Mobile 390px Parity: masonry collapses to 1-col & native <dialog> modal drawer opens", JSON.stringify(mobileHomeParity));
+    rec.assert(mobileHomeParity.tog44, "Mobile 390px Nav v2: toggle meets 44x44px tap target");
+    rec.assert(mobileHomeParity.searchOpen, "Mobile 390px Nav v2: search toggle opens search input & focuses it");
+    rec.assert(!afterEscDrawer.open && afterEscDrawer.expanded === "false", "Mobile 390px Nav v2: Escape closes <dialog> drawer & resets aria-expanded", JSON.stringify(afterEscDrawer));
+
+    // Check Desktop 1280px Nav v2 Grid alignment (auto 1fr auto) + auto-close modal on resize above collapseAt + 44px links
+    await evalJs(browser, expSid, `document.querySelector('.oak-nav-toggle')?.click()`);
+    await browser.cdp("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, expSid);
+    await waitMs(120);
+    const desktopNavCheck = await evalJs(browser, expSid, `(() => {
+      const nav = document.querySelector('.oak-nav');
+      const cs = nav ? getComputedStyle(nav) : null;
+      const drawer = nav?.querySelector('dialog.oak-nav-drawer');
+      const togDisplay = nav ? getComputedStyle(nav.querySelector('.oak-nav-toggle')).display : null;
+      const listCount = nav ? nav.querySelectorAll('.oak-nav-list').length : 0;
+      const startR = nav?.querySelector('.oak-nav-start')?.getBoundingClientRect();
+      const drawerR = drawer?.getBoundingClientRect();
+      const endR = nav?.querySelector('.oak-nav-end')?.getBoundingClientRect();
+      const badLinks = Array.from(nav?.querySelectorAll('.oak-nav-link, .oak-nav-cta, .oak-nav-theme') || [])
+        .filter(el => el.getClientRects().length > 0)
+        .map(el => { const r = el.getBoundingClientRect(); return { cls: el.className, text: el.textContent.trim(), w: r.width, h: r.height }; })
+        .filter(x => x.h < 43.9 || x.w < 43.9);
+      const links44 = badLinks.length === 0;
+      return {
+        navCls: nav?.className,
+        gridTemplateColumns: cs?.gridTemplateColumns,
+        display: cs?.display,
+        colTracks: (cs?.gridTemplateColumns || '').trim().split(/\\s+/).length,
+        drawerOpenAfterResize: Boolean(drawer?.open),
+        togDisplay,
+        listCount,
+        orderedCols: Boolean(startR && drawerR && endR && startR.right <= drawerR.left + 2 && drawerR.right <= endR.left + 2),
+        startR: startR?.toJSON(), drawerR: drawerR?.toJSON(), endR: endR?.toJSON(),
+        badLinks,
+        links44
+      };
+    })()`);
+    rec.assert(
+      desktopNavCheck.display === "grid" && desktopNavCheck.colTracks === 3 && desktopNavCheck.orderedCols,
+      "Desktop 1280px Nav v2: 3-column CSS Grid (auto 1fr auto) aligns start / dialog / end cleanly",
+      JSON.stringify(desktopNavCheck)
+    );
+    rec.assert(desktopNavCheck.listCount === 1 && desktopNavCheck.togDisplay === "none", "Desktop 1280px Nav v2: single .oak-nav-list and toggle hidden");
+    rec.assert(!desktopNavCheck.drawerOpenAfterResize, "Desktop 1280px Nav v2: matchMedia auto-closes open drawer above collapseAt");
+    rec.assert(desktopNavCheck.links44, "Desktop 1280px Nav v2: visible links/CTAs/theme toggles meet >=44px tap height & width");
 
     // Check Widgets page keyboard & interactions in Exported Site (`widgets.html`)
     const loadExpW = browser.onceEvent("Page.loadEventFired", expSid);

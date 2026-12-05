@@ -103,10 +103,9 @@ function renderNavMarkup(node, currentPageId, pageHrefMap, navigation, indent, c
   const stickyCls = menu.sticky ? "oak-nav--sticky" : "";
   const mode = menu.mobileMode === "hamburger" ? "drawer" : (menu.mobileMode || "dots");
   const modeCls = `oak-nav--mobile-${mode}`;
-  const toggleLabel = mode === "drawer" ? "&#9776;" : "&middot;&middot;&middot;";
-  const drawerCloseBtn = mode === "drawer"
-    ? `\n${indent}    <button type="button" class="oak-nav-drawer-close" aria-label="Close menu">&times;</button>`
-    : "";
+  const collapseAt = [640, 768, 960, 1024].includes(Number(menu.collapseAt)) ? Number(menu.collapseAt) : 768;
+  const bpCls = `oak-nav-bp-${collapseAt}`;
+  const toggleLabel = mode === "dots" ? "&middot;&middot;&middot;" : "&#9776;";
 
   let brandLabel = menu.brandLabel || "oak Site";
   let listSource = menu.items || [];
@@ -149,24 +148,44 @@ function renderNavMarkup(node, currentPageId, pageHrefMap, navigation, indent, c
     ? (ctaChild.linkTo && pageHrefMap.get(ctaChild.linkTo) ? pageHrefMap.get(ctaChild.linkTo) : (ctaChild.attrs?.href || "#"))
     : (menu.cta?.label ? resolveNavHref(menu.cta, pageHrefMap) : "");
   const ctaLbl = ctaChild ? ctaChild.text : (menu.cta?.label || "");
-  const ctaMarkup = ctaLbl
-    ? `\n${indent}    <a class="oak-nav-cta" href="${escapeHtml(ctaHref || "#")}">${escapeHtml(ctaLbl)}</a>`
+  const ctaInDrawer = menu.mobileCtaPlacement === "drawer";
+  const headerCtaCls = ctaInDrawer ? "oak-nav-cta oak-nav-cta--header oak-nav-cta--drawer-only" : "oak-nav-cta oak-nav-cta--header";
+  const headerCtaMarkup = ctaLbl
+    ? `\n${indent}    <a class="${headerCtaCls}" href="${escapeHtml(ctaHref || "#")}">${escapeHtml(ctaLbl)}</a>`
+    : "";
+  const drawerCtaMarkup = ctaLbl && ctaInDrawer
+    ? `<a class="oak-nav-cta oak-nav-cta--drawer" href="${escapeHtml(ctaHref || "#")}">${escapeHtml(ctaLbl)}</a>`
+    : "";
+
+  const searchMarkup = menu.includeSearch
+    ? `\n${indent}    <search class="oak-nav-search">\n${indent}      <form class="oak-nav-search-form" role="search">\n${indent}        <input type="search" class="oak-nav-search-input" placeholder="${escapeHtml(menu.searchPlaceholder || "Search...")}" aria-label="Search site" />\n${indent}      </form>\n${indent}    </search>`
+    : "";
+  const searchBtnMarkup = menu.includeSearch
+    ? `\n${indent}    <button type="button" class="oak-nav-search-btn" aria-expanded="false" aria-label="Toggle search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>`
     : "";
 
   const listHtml = renderNavListHtml(listSource, navId, currentPageId, pageHrefMap, indent);
-  const cls = nodeClassString(node, ["oak-nav", orientCls, stickyCls, modeCls]);
+  const cls = nodeClassString(node, ["oak-nav", orientCls, stickyCls, modeCls, bpCls]);
   const revealAttr = node.effects?.scrollReveal && node.effects.scrollReveal !== "none"
     ? ` data-oak-reveal="${escapeHtml(node.effects.scrollReveal)}"`
     : "";
 
   const acornAttr = node.isModalTarget ? ` data-oak-acorn-id="${escapeHtml(node.id)}"` : "";
-  return `${indent}<nav class="${cls}"${acornAttr} aria-label="${escapeHtml(menu.name || node.name || "Primary navigation")}"${revealAttr}>
-${indent}  <div class="oak-nav-brand">${escapeHtml(brandLabel)}</div>
-${indent}  <button type="button" class="oak-nav-toggle oak-nav-ovf-${navId}" aria-expanded="false" aria-controls="nav-panel-${navId}">${toggleLabel}</button>
-${indent}  <div class="oak-nav-panel oak-nav-panel-${navId}" id="nav-panel-${navId}">${drawerCloseBtn}
+  const bpAttr = menu.orientation !== "vertical" ? ` data-oak-collapse-at="${collapseAt}"` : "";
+  return `${indent}<nav class="${cls}"${acornAttr}${bpAttr} aria-label="${escapeHtml(menu.name || node.name || "Primary navigation")}"${revealAttr}>
+${indent}  <div class="oak-nav-start">
+${indent}    <div class="oak-nav-brand">${escapeHtml(brandLabel)}</div>
+${indent}  </div>
+${indent}  <dialog class="oak-nav-drawer" id="nav-drawer-${navId}" aria-label="${escapeHtml(menu.name || node.name || "Navigation menu")}">
+${indent}    <div class="oak-nav-drawer-head">
+${indent}      ${drawerCtaMarkup}<button type="button" class="oak-nav-drawer-close" aria-label="Close menu">&times;</button>
+${indent}    </div>
 ${indent}    <ul class="oak-nav-list">
 ${listHtml}
-${indent}    </ul>${otherKidsHtml ? `\n${otherKidsHtml}` : ""}${themeToggleBtn}${ctaMarkup}
+${indent}    </ul>${searchMarkup}${otherKidsHtml ? `\n${otherKidsHtml}` : ""}
+${indent}  </dialog>
+${indent}  <div class="oak-nav-end">${searchBtnMarkup}${themeToggleBtn}${headerCtaMarkup}
+${indent}    <button type="button" class="oak-nav-toggle" aria-expanded="false" aria-controls="nav-drawer-${navId}" aria-label="Toggle navigation menu">${toggleLabel}</button>
 ${indent}  </div>
 ${indent}</nav>`;
 }
@@ -563,30 +582,89 @@ export function buildOakRuntimeJs() {
     "    if (localStorage.getItem('oak-theme') === 'dark') setDarkTheme(true);",
     "  } catch (_) {}",
     "",
-    "  document.querySelectorAll('.oak-nav-toggle').forEach(function (btn) {",
-    "    btn.addEventListener('click', function () {",
-    "      var nav = btn.closest('.oak-nav');",
-    "      if (!nav) return;",
-    "      var open = nav.classList.toggle('is-open');",
-    "      btn.setAttribute('aria-expanded', open ? 'true' : 'false');",
-    "    });",
-    "  });",
-    "  document.querySelectorAll('.oak-nav-drawer-close').forEach(function (btn) {",
-    "    btn.addEventListener('click', function () {",
-    "      var nav = btn.closest('.oak-nav');",
-    "      if (nav) nav.classList.remove('is-open');",
-    "    });",
+    "  function closeNavDrawer(nav) {",
+    "    if (!nav) return;",
+    "    var drawer = nav.querySelector('.oak-nav-drawer');",
+    "    var btn = nav.querySelector('.oak-nav-toggle');",
+    "    if (drawer) {",
+    "      if (drawer.open && drawer.close) drawer.close();",
+    "      drawer.classList.remove('is-open');",
+    "    }",
+    "    nav.classList.remove('is-open');",
+    "    if (btn) btn.setAttribute('aria-expanded', 'false');",
+    "  }",
+    "  document.querySelectorAll('.oak-nav').forEach(function (nav) {",
+    "    var drawer = nav.querySelector('.oak-nav-drawer');",
+    "    var btn = nav.querySelector('.oak-nav-toggle');",
+    "    var closeBtn = nav.querySelector('.oak-nav-drawer-close');",
+    "    var searchBtn = nav.querySelector('.oak-nav-search-btn');",
+    "    var searchInput = nav.querySelector('.oak-nav-search-input');",
+    "    var searchForm = nav.querySelector('.oak-nav-search-form');",
+    "    if (drawer) {",
+    "      drawer.addEventListener('close', function () {",
+    "        drawer.classList.remove('is-open');",
+    "        nav.classList.remove('is-open');",
+    "        if (btn) btn.setAttribute('aria-expanded', 'false');",
+    "      });",
+    "      drawer.addEventListener('click', function (e) {",
+    "        if (e.target === drawer && drawer.open) {",
+    "          var r = drawer.getBoundingClientRect();",
+    "          if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {",
+    "            drawer.close();",
+    "          }",
+    "        }",
+    "      });",
+    "    }",
+    "    if (btn && drawer) {",
+    "      btn.addEventListener('click', function () {",
+    "        var isOpen = Boolean(drawer.open || drawer.classList.contains('is-open'));",
+    "        if (isOpen) { closeNavDrawer(nav); return; }",
+    "        nav.classList.remove('is-search-open');",
+    "        if (searchBtn) searchBtn.setAttribute('aria-expanded', 'false');",
+    "        if (drawer.showModal && !drawer.open) drawer.showModal();",
+    "        else drawer.classList.add('is-open');",
+    "        nav.classList.add('is-open');",
+    "        btn.setAttribute('aria-expanded', 'true');",
+    "      });",
+    "    }",
+    "    if (closeBtn) {",
+    "      closeBtn.addEventListener('click', function () { closeNavDrawer(nav); });",
+    "    }",
+    "    if (searchBtn) {",
+    "      searchBtn.addEventListener('click', function () {",
+    "        var open = nav.classList.toggle('is-search-open');",
+    "        searchBtn.setAttribute('aria-expanded', open ? 'true' : 'false');",
+    "        if (open && searchInput && searchInput.focus) searchInput.focus();",
+    "      });",
+    "    }",
+    "    if (searchForm && !searchForm.getAttribute('action')) {",
+    "      searchForm.addEventListener('submit', function (e) { e.preventDefault(); });",
+    "    }",
+    "    var bp = nav.getAttribute('data-oak-collapse-at');",
+    "    if (bp && window.matchMedia) {",
+    "      var mq = window.matchMedia('(min-width: ' + (Number(bp) + 1) + 'px)');",
+    "      var onBp = function (ev) { if (ev.matches) { closeNavDrawer(nav); nav.classList.remove('is-search-open'); if (searchBtn) searchBtn.setAttribute('aria-expanded', 'false'); } };",
+    "      if (mq.addEventListener) mq.addEventListener('change', onBp);",
+    "      else if (mq.addListener) mq.addListener(onBp);",
+    "      onBp(mq);",
+    "    }",
     "  });",
     "  document.querySelectorAll('[popovertarget]').forEach(function (btn) {",
-    "    if (typeof btn.popoverTargetElement !== 'undefined') return;",
-    "    btn.addEventListener('click', function () {",
-    "      var target = document.getElementById(btn.getAttribute('popovertarget'));",
-    "      if (target) target.classList.toggle('is-open');",
-    "    });",
+    "    var target = document.getElementById(btn.getAttribute('popovertarget'));",
+    "    if (!target) return;",
+    "    var syncPop = function (e) { btn.setAttribute('aria-expanded', e.newState === 'open' ? 'true' : 'false'); };",
+    "    target.addEventListener('beforetoggle', syncPop);",
+    "    target.addEventListener('toggle', syncPop);",
+    "    if (typeof btn.popoverTargetElement === 'undefined') {",
+    "      btn.addEventListener('click', function () {",
+    "        var open = target.classList.toggle('is-open');",
+    "        btn.setAttribute('aria-expanded', open ? 'true' : 'false');",
+    "      });",
+    "    }",
     "  });",
     "  document.addEventListener('keydown', function (e) {",
     "    if (e.key === 'Escape') {",
-    "      document.querySelectorAll('.oak-nav.is-open').forEach(function (n) { n.classList.remove('is-open'); });",
+    "      document.querySelectorAll('.oak-nav').forEach(closeNavDrawer);",
     "      document.querySelectorAll('.oak-target-modal-open').forEach(function (m) { m.classList.remove('oak-target-modal-open'); });",
     "      var tb = document.getElementById('oak-target-backdrop'); if (tb) tb.classList.remove('open');",
     "      var lb = document.getElementById('oak-lightbox'); if (lb) { if (lb.close) lb.close(); lb.classList.remove('open'); }",

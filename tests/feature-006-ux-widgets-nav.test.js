@@ -209,7 +209,7 @@ test("Starter templates, SEO, sitemap.xml, lightbox, form, data: URI assets, and
   assert.match(indexHtml, new RegExp(assetFile.path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 
   const css = files.find((f) => f.path === "styles.css").content;
-  assert.match(css, /min-width:\s*44px/);
+  assert.match(css, /min-(?:inline-size|width):\s*44px/);
   assert.match(css, /scroll-padding-top:\s*5rem/);
   assert.match(css, /:root\.oak-dark/);
 

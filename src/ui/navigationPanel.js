@@ -84,6 +84,19 @@ export function renderNavigationPanel(studio, onRender) {
         </select>
       </div>
       <div class="prop-field">
+        <label>Collapse Breakpoint</label>
+        <select id="nav-collapse-at">
+          ${[640, 768, 960, 1024].map(bp => `<option value="${bp}" ${Number(menu.collapseAt ?? 768) === bp ? "selected" : ""}>${bp}px</option>`).join("")}
+        </select>
+      </div>
+      <div class="prop-field">
+        <label>Mobile CTA Placement</label>
+        <select id="nav-mobile-cta-placement">
+          <option value="header" ${(menu.mobileCtaPlacement || "header") === "header" ? "selected" : ""}>Keep in Header</option>
+          <option value="drawer" ${menu.mobileCtaPlacement === "drawer" ? "selected" : ""}>Inside Drawer</option>
+        </select>
+      </div>
+      <div class="prop-field">
         <label>Brand Label</label>
         <input id="nav-brand" value="${escapeHtml(menu.brandLabel || "")}">
       </div>
@@ -91,7 +104,13 @@ export function renderNavigationPanel(studio, onRender) {
         <label class="prop-check"><input type="checkbox" id="nav-sticky" ${menu.sticky ? "checked" : ""}> Sticky Header</label>
         <label class="prop-check"><input type="checkbox" id="nav-autosync" ${menu.autoSyncPages ? "checked" : ""}> Auto-sync with Pages</label>
         <label class="prop-check"><input type="checkbox" id="nav-include-theme" ${menu.includeThemeToggle ? "checked" : ""}> Include Theme Toggle</label>
+        <label class="prop-check"><input type="checkbox" id="nav-include-search" ${menu.includeSearch ? "checked" : ""}> Include Search Bar</label>
       </div>
+      ${menu.includeSearch ? `
+      <div class="prop-field" style="grid-column:span 2;">
+        <label>Search Placeholder</label>
+        <input id="nav-search-placeholder" value="${escapeHtml(menu.searchPlaceholder || "Search...")}" placeholder="Search...">
+      </div>` : ""}
       <div class="prop-field">
         <label>CTA Label</label>
         <input id="nav-cta-label" value="${escapeHtml(menu.cta?.label || "")}" placeholder="Get Started">
@@ -130,6 +149,10 @@ export function renderNavigationPanel(studio, onRender) {
       orientation: "horizontal",
       sticky: false,
       mobileMode: "dots",
+      collapseAt: 768,
+      includeSearch: false,
+      searchPlaceholder: "Search...",
+      mobileCtaPlacement: "header",
       brandLabel: "oak Site",
       cta: { label: "", linkTo: "", href: "" },
       items: [{ id: createId("nav_item"), label: "Home", linkTo: pages[0]?.id || "", href: "", children: [] }]
@@ -150,6 +173,8 @@ export function renderNavigationPanel(studio, onRender) {
   pane.querySelector("#nav-menu-name").oninput = (e) => { menu.name = e.target.value; saveNav(false); };
   pane.querySelector("#nav-orientation").onchange = (e) => { menu.orientation = e.target.value; saveNav(true); };
   pane.querySelector("#nav-mobile-mode").onchange = (e) => { menu.mobileMode = e.target.value; saveNav(true); };
+  pane.querySelector("#nav-collapse-at").onchange = (e) => { menu.collapseAt = Number(e.target.value) || 768; saveNav(false); };
+  pane.querySelector("#nav-mobile-cta-placement").onchange = (e) => { menu.mobileCtaPlacement = e.target.value; saveNav(false); };
   pane.querySelector("#nav-brand").oninput = (e) => { menu.brandLabel = e.target.value; saveNav(false); };
   pane.querySelector("#nav-sticky").onchange = (e) => { menu.sticky = Boolean(e.target.checked); saveNav(false); };
   pane.querySelector("#nav-autosync").onchange = (e) => {
@@ -161,6 +186,14 @@ export function renderNavigationPanel(studio, onRender) {
     menu.includeThemeToggle = Boolean(e.target.checked);
     saveNav(false);
   };
+  pane.querySelector("#nav-include-search").onchange = (e) => {
+    menu.includeSearch = Boolean(e.target.checked);
+    saveNav(true);
+  };
+  const spInp = pane.querySelector("#nav-search-placeholder");
+  if (spInp) {
+    spInp.oninput = (e) => { menu.searchPlaceholder = e.target.value; saveNav(false); };
+  }
   pane.querySelector("#nav-cta-label").oninput = (e) => { menu.cta = menu.cta || {}; menu.cta.label = e.target.value; saveNav(false); };
   pane.querySelector("#nav-cta-link").onchange = (e) => { menu.cta = menu.cta || {}; menu.cta.linkTo = e.target.value; saveNav(false); };
 

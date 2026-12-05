@@ -2,12 +2,12 @@
 
 ## Snapshot
 - **Project:** oak
-- **Overall status:** v1.0 Verified (FEATURE-001 through FEATURE-012 implemented and tested)
+- **Overall status:** v1.0 Verified (`FEATURE-001` through `FEATURE-013` implemented and tested)
 - **Current phase:** v1.0 Complete — Ready for interactive browser use or v1.5 planning
-- **Current focus:** Studio-to-Export Real-Browser Audit & Systemic Compiler Parity Fixes (`OakIR` semantic classes, `.oak-tab-panel[hidden]` + keyboard nav, Preview `<iframe srcdoc>` `$'` fix, >1440px full-bleed `body` background & `100%` max-width default, Studio-to-Browser visual parity, and 138-check headless Chrome E2E verification) verified
+- **Current focus:** `FEATURE-013` (Oak Navigation v2: Hybrid CSS Grid `auto 1fr auto` + Flexbox, single `<ul class="oak-nav-list">`, native `<dialog>` mobile slide-out drawer with `showModal()`/`matchMedia` auto-close, `popover="auto"` `beforetoggle`/`toggle` `aria-expanded` sync, `collapseAt`, `includeSearch`, `mobileCtaPlacement`, and unified `renderNavVisual`) verified
 - **Last updated:** 2026-12-05
-- **Last commit:** `3e10dc5` (commit pending)
-- **Last test run:** `find src scripts -name '*.js' -o -name '*.mjs' | xargs node --check && node --test tests/feature-*.test.js` (PASS: 61/61 tests passed, 0 failed) + `node scripts/studio-e2e-audit.mjs` (PASS: 138/138 real-Chrome UI-to-Export checks passed, 0 failed) + `node scripts/benchmark-compiler.mjs` (exit 0) on 2026-12-05
+- **Last commit:** `d2b465c` (`FEATURE-013` commit pending)
+- **Last test run:** `find src scripts tests -name '*.js' -o -name '*.mjs' | xargs node --check && node --test tests/feature-*.test.js` (PASS: 66/66 tests passed, 0 failed) + `node scripts/studio-e2e-audit.mjs` (PASS: 147/147 real-Chrome UI-to-Export checks passed, 0 failed) on 2026-12-05
 
 ## Progress
 - [x] Initial folder and README structure created

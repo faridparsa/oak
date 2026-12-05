@@ -547,7 +547,10 @@ function buildGeometryProps(node, vs, { parentLayoutMode, parentWidth, vpKey, ne
     if (needsContainerContext || isContainer) {
       geom["container-type"] = "inline-size";
     }
-    if (layout.mode === "masonry") {
+    const isNavContainer = node.widgetRole === "nav";
+    if (isNavContainer) {
+      geom["display"] = "block";
+    } else if (layout.mode === "masonry") {
       const cols = vpKey === "mobile" ? 1 : Math.max(1, Number(layout.gridCols || 2));
       geom["display"] = "block";
       geom["column-count"] = String(cols);
@@ -704,7 +707,7 @@ export function buildOakIR(reconciledProject) {
       const baseClean = { ...base };
       if (baseClean.display && baseClean.display !== "none" && node.kind !== "container" && node.type !== "button") {
         delete baseClean.display;
-      } else if (baseClean.display === "block" && node.kind === "container" && (!node.viewStates?.normal?.layout?.mode || node.viewStates.normal.layout.mode === "freeform")) {
+      } else if (baseClean.display === "block" && node.kind === "container" && (isNav || !node.viewStates?.normal?.layout?.mode || node.viewStates.normal.layout.mode === "freeform")) {
         delete baseClean.display;
       }
 
@@ -716,9 +719,9 @@ export function buildOakIR(reconciledProject) {
 
       if (!node.presentIn.normal && node.presentIn.mobile && !views.mobile.display) {
         const mobLayout = node.viewStates?.mobile?.layout?.mode;
-        views.mobile.display = node.kind === "container"
-          ? resolveContainerNaturalDisplay(mobLayout)
-          : (node.type === "button" ? "flex" : "block");
+        views.mobile.display = isNav
+          ? (navMenu?.orientation === "vertical" ? "flex" : "grid")
+          : (node.kind === "container" ? resolveContainerNaturalDisplay(mobLayout) : (node.type === "button" ? "flex" : "block"));
       }
 
       return {

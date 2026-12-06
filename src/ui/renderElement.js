@@ -13,6 +13,23 @@ export function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+/** Normalize raw data:image/svg+xml URIs so CSS background-image url(...) renders them reliably. */
+export function normalizeCssImageUrl(src) {
+  const s = String(src || "").trim();
+  if (!s) return "";
+  if (s.startsWith("data:image/svg+xml") && !s.includes(";base64,")) {
+    const commaIdx = s.indexOf(",");
+    if (commaIdx !== -1) {
+      let raw = s.slice(commaIdx + 1);
+      if (raw.includes("<") || raw.includes("#") || raw.includes("'") || raw.includes('"') || raw.includes("\n")) {
+        try { raw = decodeURIComponent(raw); } catch {}
+        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(raw)}`;
+      }
+    }
+  }
+  return s;
+}
+
 function isSafeLinkUrl(url) {
   const s = String(url || "").trim();
   if (!s) return false;
@@ -234,7 +251,8 @@ export function applyHtmlNodeVisual(targetEl, node, ctx = {}) {
     targetEl.style.whiteSpace = "pre-wrap";
     targetEl.textContent = node.text || "console.log('hello oak');";
   } else if (node.type === "image") {
-    targetEl.style.backgroundImage = `url('${node.src || ""}')`;
+    const normalizedSrc = normalizeCssImageUrl(node.src || "");
+    targetEl.style.backgroundImage = normalizedSrc ? `url("${normalizedSrc.replace(/"/g, "%22")}")` : "";
     targetEl.style.backgroundSize = node.objectFit === "contain" ? "contain" : (node.objectFit === "fill" ? "100% 100%" : "cover");
     targetEl.style.backgroundRepeat = "no-repeat";
     targetEl.style.backgroundPosition = node.objectPosition || "50% 50%";

@@ -215,7 +215,213 @@ export function syncAutoMenusWithPages(project) {
       };
     });
   }
+  reconcileNavContainerChildren(project);
   return nav;
+}
+
+/**
+ * Reconcile child ACORNs (nav-brand, nav-link, nav-theme, nav-cta) inside all
+ * bound `widgetRole === "nav"` container ACORNs across every PAGE and VIEW.
+ */
+export function reconcileNavContainerChildren(project, targetMenuId = null, fgColor = null) {
+  if (!project?.root) return 0;
+  const nav = ensureProjectNavigation(project);
+  const accent = fgColor || project.tokens?.primaryColor || "#2563eb";
+  const pages = getPageAcorns(project.root);
+  let reconciledCount = 0;
+
+  const walkContainers = (list, ownerParentId) => {
+    for (const node of list || []) {
+      if (!node || node.type !== "group" || isLeafAcorn(node)) continue;
+      if (node.widgetRole === "nav") {
+        const menuId = node.menuId || nav.activeMenuId;
+        const menu = nav.menus.find(m => m.id === menuId) || nav.menus[0];
+        if (menu && (!targetMenuId || menu.id === targetMenuId)) {
+          node.menuId = menu.id;
+          const existing = Array.isArray(node.children) ? node.children : [];
+          const existingBrand = existing.find(c => c.widgetPart === "nav-brand");
+          const existingLinks = existing.filter(c => c.widgetPart === "nav-link");
+          const existingCta = existing.find(c => c.widgetPart === "nav-cta");
+          const existingTheme = existing.find(c => c.widgetPart === "nav-theme");
+          const customChildren = existing.filter(
+            c => !["nav-brand", "nav-link", "nav-cta", "nav-theme"].includes(c.widgetPart)
+          );
+
+          const sampleLeaf = existingLinks.length > 0 ? getLeafHtmlChild(existingLinks[0]) : null;
+          const linkFontSize = sampleLeaf?.fontSize || 14;
+          const linkFontWeight = sampleLeaf?.fontWeight || "500";
+          const linkColor = sampleLeaf?.color || getLeafHtmlChild(existingBrand)?.color || "#18181b";
+          const linkHeight = existingLinks[0]?.height || 28;
+
+          const nextChildren = [];
+
+          // 1. Brand
+          if (existingBrand) {
+            const brandLeaf = getLeafHtmlChild(existingBrand);
+            if (brandLeaf) brandLeaf.text = menu.brandLabel || "oak Site";
+            nextChildren.push(existingBrand);
+          } else {
+            nextChildren.push(wrapInLeafAcorn(
+              createHtmlElementNode("heading", {
+                name: "Nav Brand",
+                text: menu.brandLabel || "oak Site",
+                fontSize: 16,
+                fontWeight: "700",
+                color: linkColor
+              }, accent),
+              node,
+              {
+                x: 0,
+                y: 0,
+                width: 128,
+                height: 30,
+                zIndex: 1,
+                widgetPart: "nav-brand",
+                viewSyncId: `${node.viewSyncId || node.id}_nav_brand`
+              }
+            ));
+          }
+
+          // 2. Nav Links
+          const usedLinks = new Set();
+          (menu.items || []).forEach((it, idx) => {
+            let match = existingLinks.find(c => !usedLinks.has(c) && c.navItemId && c.navItemId === it.id);
+            if (!match && it.linkTo) {
+              match = existingLinks.find(c => !usedLinks.has(c) && c.linkTo === it.linkTo);
+            }
+            if (!match) {
+              match = existingLinks.find(c => !usedLinks.has(c) && getLeafHtmlChild(c)?.text === it.label);
+            }
+            if (!match && idx < existingLinks.length && !usedLinks.has(existingLinks[idx])) {
+              const cand = existingLinks[idx];
+              const reservedElsewhere = cand.linkTo && menu.items.some((other, oi) => oi > idx && other.linkTo === cand.linkTo);
+              if (!reservedElsewhere) match = cand;
+            }
+            if (match) {
+              usedLinks.add(match);
+              match.navItemId = it.id;
+              match.name = it.label || `Nav Link ${idx + 1}`;
+              match.linkTo = it.linkTo || "";
+              const leaf = getLeafHtmlChild(match);
+              if (leaf) {
+                leaf.name = match.name;
+                leaf.text = it.label || "Link";
+                leaf.href = it.href || "";
+              }
+              nextChildren.push(match);
+            } else {
+              const createdLink = wrapInLeafAcorn(
+                createHtmlElementNode("navlink", {
+                  name: it.label || `Nav Link ${idx + 1}`,
+                  text: it.label || "Link",
+                  fontSize: linkFontSize,
+                  fontWeight: linkFontWeight,
+                  color: linkColor,
+                  href: it.href || ""
+                }, accent),
+                node,
+                {
+                  x: 0,
+                  y: 0,
+                  width: 76,
+                  height: linkHeight,
+                  zIndex: nextChildren.length + 1,
+                  linkTo: it.linkTo || "",
+                  widgetPart: "nav-link",
+                  viewSyncId: `${node.viewSyncId || node.id}_nav_${it.id || idx}`
+                }
+              );
+              createdLink.navItemId = it.id;
+              nextChildren.push(createdLink);
+            }
+          });
+
+          // 3. Optional CTA Button
+          if (menu.cta?.label && String(menu.cta.label).trim()) {
+            if (existingCta) {
+              existingCta.linkTo = menu.cta.linkTo || "";
+              const ctaLeaf = getLeafHtmlChild(existingCta);
+              if (ctaLeaf) {
+                ctaLeaf.text = menu.cta.label;
+                ctaLeaf.href = menu.cta.href || "";
+              }
+              nextChildren.push(existingCta);
+            } else {
+              nextChildren.push(wrapInLeafAcorn(
+                createHtmlElementNode("button", {
+                  name: "Nav CTA",
+                  text: menu.cta.label,
+                  fill: accent,
+                  color: "#ffffff",
+                  radius: 6,
+                  buttonVariant: "solid",
+                  href: menu.cta.href || ""
+                }, accent),
+                node,
+                {
+                  x: 0,
+                  y: 0,
+                  width: 112,
+                  height: 34,
+                  zIndex: nextChildren.length + 1,
+                  linkTo: menu.cta.linkTo || "",
+                  widgetPart: "nav-cta",
+                  viewSyncId: `${node.viewSyncId || node.id}_nav_cta`
+                }
+              ));
+            }
+          }
+
+          // 4. Optional Theme Toggle
+          if (menu.includeThemeToggle) {
+            if (existingTheme) {
+              nextChildren.push(existingTheme);
+            } else {
+              nextChildren.push(wrapInLeafAcorn(
+                createHtmlElementNode("themetoggle", {
+                  name: "Nav Theme Toggle",
+                  text: "Dark Mode"
+                }, accent),
+                node,
+                {
+                  x: 0,
+                  y: 0,
+                  width: 112,
+                  height: 34,
+                  zIndex: nextChildren.length + 1,
+                  widgetPart: "nav-theme",
+                  viewSyncId: `${node.viewSyncId || node.id}_nav_theme`
+                }
+              ));
+            }
+          }
+
+          if (node.layout && (node.layout.mode === "flex-row" || node.layout.mode === "flex-col")) {
+            const isVertical = menu.orientation === "vertical";
+            node.layout.mode = isVertical ? "flex-col" : "flex-row";
+            node.layout.alignItems = isVertical ? "stretch" : "center";
+            node.layout.justifyContent = isVertical ? "flex-start" : "space-between";
+          }
+
+          node.children = [...nextChildren, ...customChildren];
+          node.children.forEach((c, idx) => { c.zIndex = idx + 1; });
+          linkAcornTree(node, ownerParentId);
+          reflowContainerChildren(node);
+          reconciledCount++;
+        }
+      }
+      if (Array.isArray(node.children) && node.children.length > 0) {
+        walkContainers(node.children, node.id);
+      }
+    }
+  };
+
+  for (const page of pages) {
+    for (const view of page.children || []) {
+      walkContainers(view.children, view.id);
+    }
+  }
+  return reconciledCount;
 }
 
 /** Normalize `root.guidesByView` (cross-PAGE guides keyed by VIEW: mobile, normal, wide, xwide). */
@@ -790,6 +996,8 @@ export function wrapInLeafAcorn(htmlNode, parentAcorn, opts = {}) {
     unitMode: opts.unitMode || "px",
     sizing: { ...DEFAULT_CHILD_SIZING, ...(opts.sizing || {}) },
     ...(opts.linkTo ? { linkTo: opts.linkTo } : {}),
+    ...(opts.widgetPart ? { widgetPart: opts.widgetPart } : {}),
+    ...(opts.navItemId ? { navItemId: opts.navItemId } : {}),
     children: [child]
   }, parentAcorn ? parentAcorn.id : null);
 

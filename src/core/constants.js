@@ -61,7 +61,7 @@ export const CURATED_GOOGLE_FONTS = [
 
 export const POSITION_MODES = ["flow", "sticky", "fixed"];
 export const ASPECT_RATIOS = ["auto", "1/1", "4/3", "16/9", "4/5"];
-export const SEMANTIC_TAGS = ["div", "header", "nav", "main", "section", "article", "aside", "footer"];
+export const SEMANTIC_TAGS = ["div", "header", "nav", "main", "section", "article", "aside", "footer", "form"];
 export const HEADING_LEVELS = ["h1", "h2", "h3", "h4", "h5", "h6"];
 export const JSON_LD_PRESETS = ["", "WebSite", "Organization", "LocalBusiness", "Article", "Product"];
 

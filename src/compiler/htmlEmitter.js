@@ -2,7 +2,7 @@ import { JSON_LD_PRESETS } from "../core/constants.js";
 import { escapeHtml, formatRichInlineText } from "../ui/renderElement.js";
 import { sanitizeClassId } from "./irBuilder.js";
 
-const SEMANTIC_CONTAINER_TAGS = new Set(["div", "header", "nav", "main", "section", "article", "aside", "footer"]);
+const SEMANTIC_CONTAINER_TAGS = new Set(["div", "header", "nav", "main", "section", "article", "aside", "footer", "form"]);
 
 function sanitizeStaticSvg(raw) {
   let s = String(raw || "").trim();

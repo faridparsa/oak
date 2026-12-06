@@ -500,7 +500,26 @@ export function focusSelectedAcorn(studio, onRender) {
     yPct: Math.min(92, Math.max(8, Math.round((((l.y || 0) + (l.height || 60) / 2) / ch) * 100)))
   };
   l.children = l.children || [];
-  state.focusStack.push(l.viewSyncId || l.id);
+  const sc = studio.getCurrentScopeAcorn();
+  const findPathToAcorn = (list, targetId) => {
+    for (const item of list || []) {
+      if (item.id === targetId || item.viewSyncId === targetId) return [item];
+      if (Array.isArray(item.children) && item.children.length > 0) {
+        const sub = findPathToAcorn(item.children, targetId);
+        if (sub) return [item, ...sub];
+      }
+    }
+    return null;
+  };
+  const chain = sc ? findPathToAcorn(sc.children, l.id) : null;
+  if (chain && chain.length > 0) {
+    for (const node of chain) {
+      node.children = node.children || [];
+      state.focusStack.push(node.viewSyncId || node.id);
+    }
+  } else {
+    state.focusStack.push(l.viewSyncId || l.id);
+  }
   state.selectedIds = [];
   onRender();
   triggerZoomAnim(studio, "acorn-focus-in");

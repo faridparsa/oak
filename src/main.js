@@ -82,6 +82,12 @@ function setTool(t) {
     stage.classList.toggle("pan-mode", t === "pan");
     stage.classList.toggle("brush-mode", t === "add-acorn");
   }
+  const groupBtn = document.getElementById("btn-panel-group");
+  if (groupBtn) {
+    const canGroup = studio.state.selectedIds.length >= 2;
+    groupBtn.disabled = !canGroup;
+    groupBtn.title = canGroup ? "Group selected Acorns" : "Select 2 or more Acorns to group";
+  }
   renderContextBar(studio, renderAll);
 }
 
@@ -138,6 +144,12 @@ function renderAll(opts = {}) {
   document.getElementById("btn-ruler")?.classList.toggle("active", studio.state.rulerEnabled);
   setLeftTab(studio.state.leftTab);
   setRightTab(studio.state.rightTab);
+  const groupBtn = document.getElementById("btn-panel-group");
+  if (groupBtn) {
+    const canGroup = studio.state.selectedIds.length >= 2;
+    groupBtn.disabled = !canGroup;
+    groupBtn.title = canGroup ? "Group selected Acorns" : "Select 2 or more Acorns to group";
+  }
   renderContextBar(studio, renderAll);
   if (!opts.skipLeft) renderLeftPanel(studio, renderAll);
   renderCanvasStage(studio, renderAll);

@@ -32,6 +32,7 @@ import {
   layoutContainerChildrenForWidth,
   linkAcornTree,
   reflowContainerChildren,
+  reconcileNavContainerChildren,
   setAcornBox,
   syncAutoMenusWithPages,
   syncLeafChildSize,
@@ -352,6 +353,9 @@ export function createStudioState(initialProject = null, onChange = null) {
   }
 
   function notify(reason = "update") {
+    if (reason === "navigation") {
+      reconcileNavContainerChildren(project, null, state.fgColor);
+    }
     snapshotProjectSettings();
     if (onChange) onChange(reason, state);
   }
@@ -395,6 +399,19 @@ export function createStudioState(initialProject = null, onChange = null) {
     state.activeTool = "select";
     resetHistory("Loaded Project");
     notify("load");
+  }
+
+  function clampGlobalFooterY(node, srcView, tgtView) {
+    if (!node || !tgtView) return;
+    const isFooter = node.semanticTag === "footer" || node.widgetPart === "footer" || /\bfooter\b/i.test(node.name || "");
+    if (!isFooter) return;
+    const h = Number(node.height) || 64;
+    const tgtH = Number(tgtView.height) || DEFAULT_VIEW_HEIGHT;
+    const srcH = Number(srcView?.height) || tgtH;
+    const srcBottomGap = Math.max(0, srcH - ((Number(node.y) || 0) + h));
+    node.y = srcBottomGap <= 160
+      ? Math.max(0, tgtH - h - srcBottomGap)
+      : Math.min(Math.max(0, Number(node.y) || 0), Math.max(0, tgtH - h));
   }
 
   function syncAddAcornToOtherViews(sourceAcorn, sourceParent) {
@@ -451,8 +468,14 @@ export function createStudioState(initialProject = null, onChange = null) {
       } else {
         syncLeafChildSize(clone);
       }
+      if (clone.isGlobal && tgtParent === tgtView) {
+        clampGlobalFooterY(clone, srcView, tgtView);
+      }
       tgtParent.children = tgtParent.children || [];
       tgtParent.children.push(clone);
+      if (tgtParent !== tgtView && tgtParent.type === "group" && !isLeafAcorn(tgtParent) && (tgtParent.layout?.mode || "freeform") !== "freeform") {
+        reflowContainerChildren(tgtParent);
+      }
     }
   }
 
@@ -526,6 +549,7 @@ export function createStudioState(initialProject = null, onChange = null) {
     if (!sourceAcorn.globalId) sourceAcorn.globalId = createId("global");
     const curPage = getCurrentPageAcorn();
     const curVp = state.currentViewport;
+    const srcView = curPage ? getViewAcorn(curPage, curVp) : null;
 
     for (const page of state.pages) {
       if (curPage && page.id === curPage.id) continue;
@@ -540,6 +564,7 @@ export function createStudioState(initialProject = null, onChange = null) {
         Object.assign(existing, JSON.parse(JSON.stringify(sourceAcorn)));
         existing.id = keepId;
         existing.viewSyncId = keepVs;
+        clampGlobalFooterY(existing, srcView, tgtView);
         linkAcornTree(existing, keepParent);
         syncLeafChildSize(existing);
       } else {
@@ -552,6 +577,7 @@ export function createStudioState(initialProject = null, onChange = null) {
           node.children.forEach(ch => assignIds(ch, node.id));
         };
         assignIds(clone, tgtView.id);
+        clampGlobalFooterY(clone, srcView, tgtView);
         syncLeafChildSize(clone);
         tgtView.children.push(clone);
         const prevPage = curPage;
@@ -990,14 +1016,16 @@ export function createStudioState(initialProject = null, onChange = null) {
         color: spec.color || "#18181b"
       }, { width: 128, height: 30, zIndex: 1, widgetPart: "nav-brand" }));
       (menu?.items || []).forEach((it, idx) => {
-        newChildren.push(makeChild("navlink", {
+        const child = makeChild("navlink", {
           name: it.label || `Nav Link ${idx + 1}`,
           text: it.label || "Link",
           fontSize: spec.fontSize || 14,
           fontWeight: spec.fontWeight || "500",
           color: spec.color || "#18181b",
           href: it.href || ""
-        }, { width: 76, height: 28, zIndex: idx + 2, linkTo: it.linkTo || "", widgetPart: "nav-link" }));
+        }, { width: 76, height: 28, zIndex: idx + 2, linkTo: it.linkTo || "", widgetPart: "nav-link" });
+        child.navItemId = it.id;
+        newChildren.push(child);
       });
       if (menu?.cta?.label) {
         newChildren.push(makeChild("button", {
@@ -1400,6 +1428,9 @@ export function createStudioState(initialProject = null, onChange = null) {
     }
 
     getLayers().push(created);
+    if (sc.type === "group" && !isLeafAcorn(sc) && (sc.layout?.mode || "freeform") !== "freeform") {
+      reflowContainerChildren(sc);
+    }
     syncAddAcornToOtherViews(created, sc);
     state.selectedIds = [created.id];
     state.pendingElementType = null;

@@ -4,6 +4,14 @@
 
 Meaningful changes only. Keep entries chronological; do not rewrite old history.
 
+## 2026-12-06
+
+### Fixed (Studio-to-Preview Nav & Sync Parity)
+- Fixed `.acorn-group-badge` overlap in `src/ui/canvasStage.js` and `src/styles/studio.css`: removed inline badge positioning so `.acorn-group-badge` sits at `top: -20px; left: 0; opacity: 0; pointer-events: none;` and appears only on `.acorn-group-box.selected` or `:hover`.
+- Updated `renderContainerInnerChildren()` in `src/ui/canvasStage.js` to delegate `widgetRole === "nav"` containers directly to `applyHtmlNodeVisual()`, keeping Studio canvas `Top Navbar` live-synced with Navigation Panel edits (`#nav-include-search`, `#nav-add-item`, `#nav-brand`, `#nav-cta-label`) in a 3-column Grid.
+- Updated `syncAllPagesFromView()` in `src/core/state.js` to keep horizontal `widgetRole === "nav"` bars compact (`height <= 64px`) instead of stacking children in `MOBILE` VIEW, and replaced flat `y`-sorting with horizontal-band + left-to-right column-cluster ordering (`orderItemsForSync()`) so left-column headings/paragraphs/CTAs stay grouped ahead of adjacent right-column widgets during `Sync`.
+- Added 3 unit tests in `tests/feature-013-navigation-v2.test.js` (`69/69` total unit tests passing) and extended `scripts/studio-e2e-audit.mjs` (`151/151` real-Chrome checks passing).
+
 ## 2026-12-05
 
 ### Added & Refactored (FEATURE-013 — Oak Navigation v2)

@@ -4,10 +4,10 @@
 - **Project:** oak
 - **Overall status:** v1.0 Verified (`FEATURE-001` through `FEATURE-013` implemented and tested)
 - **Current phase:** v1.0 Complete — Ready for interactive browser use or v1.5 planning
-- **Current focus:** `FEATURE-013` (Oak Navigation v2: Hybrid CSS Grid `auto 1fr auto` + Flexbox, single `<ul class="oak-nav-list">`, native `<dialog>` mobile slide-out drawer with `showModal()`/`matchMedia` auto-close, `popover="auto"` `beforetoggle`/`toggle` `aria-expanded` sync, `collapseAt`, `includeSearch`, `mobileCtaPlacement`, and unified `renderNavVisual`) verified
-- **Last updated:** 2026-12-05
-- **Last commit:** `d2b465c` (`FEATURE-013` commit pending)
-- **Last test run:** `find src scripts tests -name '*.js' -o -name '*.mjs' | xargs node --check && node --test tests/feature-*.test.js` (PASS: 66/66 tests passed, 0 failed) + `node scripts/studio-e2e-audit.mjs` (PASS: 147/147 real-Chrome UI-to-Export checks passed, 0 failed) on 2026-12-05
+- **Current focus:** `FEATURE-013` & Studio-to-Preview Parity Fixes (`.acorn-group-badge` hover/selected reveal above container top-left, live Navigation panel sync onto Studio canvas, compact `<nav>` <= 64px in Studio `MOBILE` VIEW, two-column band+cluster `Sync` reflow order) verified
+- **Last updated:** 2026-12-06
+- **Last commit:** `39a8c43` (Studio-to-Preview parity fixes commit pending)
+- **Last test run:** `find src scripts tests -name '*.js' -o -name '*.mjs' | xargs node --check && node --test tests/feature-*.test.js` (PASS: 69/69 tests passed, 0 failed) + `node scripts/studio-e2e-audit.mjs` (PASS: 151/151 real-Chrome checks passed, 0 failed) on 2026-12-06
 
 ## Progress
 - [x] Initial folder and README structure created

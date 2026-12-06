@@ -434,7 +434,37 @@ async function main() {
     await setInputUi(browser, sid, "#nav-collapse-at", "768", "change");
     await setInputUi(browser, sid, "#nav-mobile-cta-placement", "drawer", "change");
     await setInputUi(browser, sid, "#nav-cta-label", "Join Audit");
+    await evalJs(browser, sid, `document.querySelector('#nav-add-item')?.click()`);
     await evalJs(browser, sid, `document.querySelector('.nav-add-sub')?.click()`);
+
+    // Verify Fix 1 & Fix 2 directly on Studio #canvas before adding more items (Top Navbar is still selected)
+    const studioNavLive = await evalJs(browser, sid, `(() => {
+      const box = document.querySelector('#canvas .acorn-group-box');
+      const wrap = box?.firstElementChild;
+      const badge = box?.querySelector('.acorn-group-badge');
+      const boxR = box?.getBoundingClientRect();
+      const badgeR = badge?.getBoundingClientRect();
+      const bcs = badge ? getComputedStyle(badge) : null;
+      return {
+        isGrid: wrap ? getComputedStyle(wrap).display === 'grid' : false,
+        hasBrand: Boolean(wrap?.querySelector('.oak-nav-start')?.textContent?.includes('Oak Audit')),
+        hasAddedLink: Boolean(wrap?.querySelector('.oak-nav-center')?.textContent?.includes('Link 2')),
+        hasSearchPreview: Boolean(wrap?.querySelector('.oak-nav-search-preview')),
+        badgeNoOverlap: Boolean(boxR && badgeR && badgeR.bottom <= boxR.top + 2),
+        badgeVisibleWhenSelected: bcs ? parseFloat(bcs.opacity) > 0.5 : false
+      };
+    })()`);
+    rec.assert(
+      studioNavLive.isGrid && studioNavLive.hasBrand && studioNavLive.hasAddedLink && studioNavLive.hasSearchPreview,
+      "Studio Canvas Nav v2 reflects Search bar, added link, brand & Grid live from Navigation panel",
+      JSON.stringify(studioNavLive)
+    );
+    rec.assert(
+      studioNavLive.badgeVisibleWhenSelected && studioNavLive.badgeNoOverlap,
+      "Studio .acorn-group-badge renders above container top-left without overlapping content",
+      JSON.stringify(studioNavLive)
+    );
+
     await clickUi(browser, sid, "#rtab-properties");
     rec.pass("Nav Preset v2: top-bar + sticky + search + collapseAt=768 + drawer CTA + theme-toggle + dropdown");
 
@@ -810,9 +840,37 @@ async function main() {
     await clickUi(browser, sid, "#btn-sync-confirm");
     rec.pass("Sync Normal layout to Mobile / Wide / Extra Wide via Sync Confirm modal");
 
-    // Return to Page 1 before launching PREVIEW so Page 1 opens in Preview
-    await clickUi(browser, sid, "#btn-goback");
+    // Verify Fixes 1, 3, & Studio MOBILE VIEW compact Nav header + hidden deselected badge
+    await goBackUi(browser, sid);
     await evalJs(browser, sid, `document.querySelectorAll('#sitemap-view .sitemap-card')[0].click()`);
+    await settleStudioAnimations(browser, sid);
+    await clickUi(browser, sid, "#zoom-readout");
+    await clickUi(browser, sid, "#pill-mobile");
+    await evalJs(browser, sid, `document.getElementById('canvas').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
+    const studioMobileNavCheck = await evalJs(browser, sid, `(() => {
+      const box = document.querySelector('#canvas .acorn-group-box');
+      const wrap = box?.firstElementChild;
+      const badge = box?.querySelector('.acorn-group-badge');
+      const r = box?.getBoundingClientRect();
+      return {
+        width: r?.width,
+        height: r?.height,
+        hasSearchIcon: Boolean(wrap?.querySelector('.oak-nav-search-btn')),
+        centerHidden: wrap?.querySelector('.oak-nav-center') ? getComputedStyle(wrap.querySelector('.oak-nav-center')).display === 'none' : false,
+        deselectedBadgeHidden: badge ? parseFloat(getComputedStyle(badge).opacity) === 0 : false
+      };
+    })()`);
+    rec.assert(
+      studioMobileNavCheck.height <= 64 && studioMobileNavCheck.hasSearchIcon && studioMobileNavCheck.centerHidden,
+      "Studio MOBILE VIEW renders compact Navigation v2 single-row header (<= 64px)",
+      JSON.stringify(studioMobileNavCheck)
+    );
+    rec.assert(
+      studioMobileNavCheck.deselectedBadgeHidden,
+      "Deselected .acorn-group-badge stays hidden (opacity: 0) on Studio canvas",
+      JSON.stringify(studioMobileNavCheck)
+    );
+    await clickUi(browser, sid, "#pill-normal");
 
     // 9. Open REAL PREVIEW Tab via #btn-preview and test interactive widgets inside <iframe id="pv-frame">
     const previewTargetPromise = new Promise((resolve) => {

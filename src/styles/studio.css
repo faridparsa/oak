@@ -305,8 +305,14 @@ header {
 .acorn-group-box.has-clipped { border-color: #eab308; background: rgba(234, 179, 8, 0.06); }
 .acorn-group-box.has-clipped-info { border-color: #38bdf8; background: rgba(56, 189, 248, 0.06); }
 .acorn-group-badge {
+  position: absolute; top: -20px; left: 0; z-index: 20; pointer-events: none;
+  opacity: 0; transition: opacity 0.14s ease; white-space: nowrap;
   font-size: 10px; font-weight: 600; color: #2563eb; background: rgba(255,255,255,0.92);
   border: 1px solid #bfdbfe; border-radius: 999px; padding: 2px 8px;
+}
+.acorn-group-box.selected > .acorn-group-badge,
+.acorn-group-box:hover > .acorn-group-badge {
+  opacity: 0.95;
 }
 .acorn-overflow-boundary {
   position: absolute; border: 2px dashed #eab308; background: rgba(234, 179, 8, 0.09);

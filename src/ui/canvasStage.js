@@ -763,6 +763,10 @@ export function isBehavioralOverflowScope(scopeAcorn) {
  */
 export function renderContainerInnerChildren(innerWrap, layer, renderCtx = {}) {
   innerWrap.innerHTML = "";
+  if (layer.widgetRole === "nav") {
+    applyHtmlNodeVisual(innerWrap, { ...layer, type: "nav", menuId: layer.menuId }, renderCtx);
+    return;
+  }
   const visKids = (layer.children || [])
     .filter(c => c.visible !== false)
     .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
@@ -1042,7 +1046,6 @@ export function renderCanvasStage(studio, onRender) {
       if (layer.overflow) el.style.overflow = layer.overflow;
       const badge = document.createElement("span");
       badge.className = "acorn-group-badge";
-      badge.style.cssText = "position:absolute;top:4px;left:6px;z-index:2;pointer-events:none;opacity:0.85;";
       const modeTag = layer.layout?.mode && layer.layout.mode !== "freeform" ? ` · ${layer.layout.mode}` : "";
       const clipTag = hasClippedChildren
         ? (isBehavioralOverflowScope(layer) ? " · ℹ off-bounds" : " · ⚠ clipped")

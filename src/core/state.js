@@ -1838,17 +1838,95 @@ export function createStudioState(initialProject = null, onChange = null) {
     return removed.length > 0;
   }
 
+  /** Order items for narrowing Sync by horizontal bands and left-to-right column clusters. */
+  function orderItemsForSync(items, srcW, isNarrowing) {
+    const ySorted = [...(items || [])].sort((a, b) => (a.y || 0) - (b.y || 0) || (a.x || 0) - (b.x || 0));
+    if (!isNarrowing || ySorted.length <= 1) return ySorted;
+
+    const isBandDivider = (item) => {
+      const ix = item.x || 0;
+      const iw = item.width || 120;
+      return (ix <= 24 && ix + iw >= srcW - 24) || iw >= srcW * 0.72;
+    };
+
+    const bands = [];
+    let curGroup = [];
+    let bandMaxBottom = -1;
+    const flushGroup = () => {
+      if (curGroup.length > 0) {
+        bands.push(curGroup);
+        curGroup = [];
+        bandMaxBottom = -1;
+      }
+    };
+
+    for (const item of ySorted) {
+      const iy = item.y || 0;
+      const ih = item.height || 40;
+      if (isBandDivider(item)) {
+        flushGroup();
+        bands.push([item]);
+        continue;
+      }
+      if (curGroup.length > 0 && iy >= bandMaxBottom + 48) {
+        flushGroup();
+      }
+      curGroup.push(item);
+      bandMaxBottom = Math.max(bandMaxBottom, iy + ih);
+    }
+    flushGroup();
+
+    const ordered = [];
+    for (const band of bands) {
+      if (band.length <= 1) {
+        ordered.push(...band);
+        continue;
+      }
+      const byX = [...band].sort((a, b) => (a.x || 0) - (b.x || 0) || (a.y || 0) - (b.y || 0));
+      const clusters = [];
+      for (const item of byX) {
+        const ix = item.x || 0;
+        const iw = item.width || 120;
+        const ixEnd = ix + iw;
+        let match = null;
+        for (const cl of clusters) {
+          const overlap = Math.min(cl.maxX, ixEnd) - Math.max(cl.minX, ix);
+          const minW = Math.max(1, Math.min(iw, cl.maxX - cl.minX));
+          if (overlap > Math.min(12, minW * 0.25) && overlap / minW >= 0.2) {
+            match = cl;
+            break;
+          }
+        }
+        if (match) {
+          match.items.push(item);
+          match.minX = Math.min(match.minX, ix);
+          match.maxX = Math.max(match.maxX, ixEnd);
+        } else {
+          clusters.push({ minX: ix, maxX: ixEnd, items: [item] });
+        }
+      }
+      clusters.sort((a, b) => a.minX - b.minX);
+      for (const cl of clusters) {
+        cl.items.sort((a, b) => (a.y || 0) - (b.y || 0) || (a.x || 0) - (b.x || 0));
+        ordered.push(...cl.items);
+      }
+    }
+    return ordered;
+  }
+
   function syncAllPagesFromView(sourceViewKey) {
     const srcW = VIEWPORTS[sourceViewKey].width;
+    const navMenus = project.navigation?.menus || [];
     for (const page of state.pages) {
       const srcView = getViewAcorn(page, sourceViewKey);
       if (!srcView) continue;
-      const srcItems = [...(srcView.children || [])].sort((a, b) => (a.y || 0) - (b.y || 0) || (a.x || 0) - (b.x || 0));
       for (const vk of VP_ORDER) {
         if (vk === sourceViewKey) continue;
         const tgtView = getViewAcorn(page, vk);
         if (!tgtView) continue;
         const tgtW = VIEWPORTS[vk].width;
+        const isNarrowing = tgtW < srcW;
+        const srcItems = orderItemsForSync(srcView.children || [], srcW, isNarrowing);
         const prevVis = {};
         (tgtView.children || []).forEach(c => {
           if (c.viewSyncId) prevVis[c.viewSyncId] = c.visible !== false;
@@ -1874,8 +1952,12 @@ export function createStudioState(initialProject = null, onChange = null) {
           }
 
           const oldCloneW = src.width || 160;
-          const isNarrowing = tgtW < srcW;
           const isEdge = (src.x || 0) <= 14 && ((src.x || 0) + (src.width || 0)) >= srcW - 14;
+          const cloneMenu = clone.widgetRole === "nav"
+            ? (navMenus.find(m => m.id === (clone.menuId || project.navigation?.activeMenuId)) || navMenus[0])
+            : null;
+          const isHorizontalNav = clone.widgetRole === "nav" && cloneMenu?.orientation !== "vertical";
+
           if (isEdge) {
             clone.x = 0;
             clone.width = tgtW;
@@ -1902,7 +1984,12 @@ export function createStudioState(initialProject = null, onChange = null) {
             clone.y = src.y || 0;
           }
 
-          if (clone.type === "group" && !isLeafAcorn(clone)) {
+          if (isHorizontalNav && isNarrowing) {
+            // Keep horizontal Navigation v2 bars single-row compact at mobile width instead of stacking children
+            clone.x = 0;
+            clone.width = tgtW;
+            clone.height = Math.min(64, Math.max(48, src.height || 56));
+          } else if (clone.type === "group" && !isLeafAcorn(clone)) {
             layoutContainerChildrenForWidth(clone, oldCloneW, clone.width, isNarrowing);
           } else {
             syncLeafChildSize(clone);

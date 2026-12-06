@@ -652,7 +652,21 @@ export function buildOakRuntimeJs() {
     "  document.querySelectorAll('[popovertarget]').forEach(function (btn) {",
     "    var target = document.getElementById(btn.getAttribute('popovertarget'));",
     "    if (!target) return;",
-    "    var syncPop = function (e) { btn.setAttribute('aria-expanded', e.newState === 'open' ? 'true' : 'false'); };",
+    "    var syncPop = function (e) {",
+    "      var open = e.newState === 'open';",
+    "      btn.setAttribute('aria-expanded', open ? 'true' : 'false');",
+    "      if (open && typeof window !== 'undefined' && window.requestAnimationFrame) {",
+    "        window.requestAnimationFrame(function () {",
+    "          var br = btn.getBoundingClientRect();",
+    "          var pr = target.getBoundingClientRect();",
+    "          if (Math.abs(pr.top - br.bottom) > 120 || pr.left > br.right + 120) {",
+    "            target.style.inset = 'auto';",
+    "            target.style.top = Math.round(br.bottom + 4) + 'px';",
+    "            target.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - Math.max(pr.width, 160) - 8, br.left))) + 'px';",
+    "          }",
+    "        });",
+    "      }",
+    "    };",
     "    target.addEventListener('beforetoggle', syncPop);",
     "    target.addEventListener('toggle', syncPop);",
     "    if (typeof btn.popoverTargetElement === 'undefined') {",
@@ -924,8 +938,8 @@ ${metaTags ? `${metaTags}\n` : ""}  <link rel="stylesheet" href="styles.css" />$
 <body>
 ${navHtml}  <main class="oak-page page-${sanitizeClassId(page.id)}">
 ${bodyNodes}
-  </main>
-  <div class="oak-target-backdrop" id="oak-target-backdrop"></div>${lightboxMarkup}${bagMarkup}
+    <div class="oak-target-backdrop" id="oak-target-backdrop"></div>
+  </main>${lightboxMarkup}${bagMarkup}
   <script defer src="oak.js"></script>${bodyCustom ? `\n${bodyCustom}` : ""}
 </body>
 </html>

@@ -4,10 +4,10 @@
 - **Project:** oak
 - **Overall status:** v1.0 Verified (`FEATURE-001` through `FEATURE-013` implemented and tested)
 - **Current phase:** v1.0 Complete — Ready for interactive browser use or v1.5 planning
-- **Current focus:** `FEATURE-013` & Studio-to-Preview Parity Fixes (`.acorn-group-badge` hover/selected reveal above container top-left, live Navigation panel sync onto Studio canvas, compact `<nav>` <= 64px in Studio `MOBILE` VIEW, two-column band+cluster `Sync` reflow order) verified
+- **Current focus:** Kestrel Audit Pass 1 (Studio grandchild `FOCUS ->`, bound `nav` container reconciliation, `flex-col` container reflow, `<form>` semantic tag, global footer `y`-clamping, disabled `+ Group`, SVG `data:` URI normalization) & Pass 2 (nav popover positioning, automatic Dark Mode tokens + modal/backdrop stacking, hidden non-`<dialog>` modal targets, Countdown/Pricing/Testimonials/SVG/Hero/About-gradient compiler fixes, independent `nav_sidebar`) verified
 - **Last updated:** 2026-12-06
-- **Last commit:** `39a8c43` (Studio-to-Preview parity fixes commit pending)
-- **Last test run:** `find src scripts tests -name '*.js' -o -name '*.mjs' | xargs node --check && node --test tests/feature-*.test.js` (PASS: 69/69 tests passed, 0 failed) + `node scripts/studio-e2e-audit.mjs` (PASS: 151/151 real-Chrome checks passed, 0 failed) on 2026-12-06
+- **Last commit:** `d6c11a5` (Pass 2 commit pending)
+- **Last test run:** `find src scripts tests -name '*.js' -o -name '*.mjs' | xargs node --check && node --test tests/feature-*.test.js && node scripts/studio-e2e-audit.mjs` (PASS: `79/79` unit tests + `162/162` Chrome E2E checks passed, 0 failed) on 2026-12-06
 
 ## Progress
 - [x] Initial folder and README structure created
@@ -18,7 +18,7 @@
 - [x] Requirements and acceptance criteria documented (`ROADMAP.md`, `TASKS.md`)
 - [x] Architecture and technology selected (zero-build vanilla HTML/CSS/ES modules + `IndexedDB` + `node --test`)
 - [x] Implementation completed (`FEATURE-001` through `FEATURE-012`)
-- [x] Automated tests and verification established (`tests/feature-001-schema.test.js` through `tests/feature-012-oak-compiler-ir.test.js`)
+- [x] Automated tests and verification established (`tests/feature-001-schema.test.js` through `tests/feature-015-pass2-compiler-darkmode.test.js`)
 
 ## Current State
 

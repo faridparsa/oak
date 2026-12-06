@@ -188,6 +188,7 @@ function collectDesignTokens(reconciledProject) {
     "--oak-surface": rawTokens.surface,
     "--oak-text": rawTokens.text,
     "--oak-accent": rawTokens.accent,
+    "--oak-accent-soft": "#eff6ff",
     "--oak-radius": `${rawTokens.radius ?? 8}px`,
     "--oak-font-heading": `'${rawTokens.headingFont || "Inter"}', sans-serif`,
     "--oak-font-body": `'${rawTokens.bodyFont || "Inter"}', sans-serif`
@@ -232,6 +233,22 @@ function collectDesignTokens(reconciledProject) {
   };
 }
 
+function mapThemeAutoColor(val, role = "fg") {
+  if (!val || typeof val !== "string") return val;
+  const norm = val.trim().toLowerCase();
+  if (role === "bg") {
+    if (norm === "#ffffff" || norm === "#fff") return "var(--oak-bg)";
+    if (norm === "#f8fafc" || norm === "#f1f5f9") return "var(--oak-surface)";
+    if (norm === "#eff6ff") return "var(--oak-accent-soft)";
+  } else if (role === "border") {
+    if (norm === "#e2e8f0" || norm === "#cbd5e1") return "var(--oak-border)";
+  } else {
+    if (["#18181b", "#0f172a", "#09090b", "#111827", "#000000"].includes(norm)) return "var(--oak-fg)";
+    if (["#334155", "#475569", "#1e293b"].includes(norm)) return "var(--oak-text)";
+  }
+  return val;
+}
+
 function buildAppearanceDecls(node, bundler) {
   const isContainer = node.kind === "container";
   const fx = node.effects || {};
@@ -242,7 +259,9 @@ function buildAppearanceDecls(node, bundler) {
   if ((fx.opacity ?? 1) < 1) decls["opacity"] = String(fx.opacity);
   const defaultLayoutMode = isContainer ? (node.viewStates?.normal?.layout?.mode || "freeform") : "";
   if (fx.overflow && fx.overflow !== "visible") {
-    decls["overflow"] = (isContainer && fx.overflow === "hidden") ? "clip" : fx.overflow;
+    if (!(isContainer && defaultLayoutMode !== "freeform" && fx.overflow === "hidden")) {
+      decls["overflow"] = (isContainer && fx.overflow === "hidden") ? "clip" : fx.overflow;
+    }
   } else if (isContainer && !node.widgetRole && !fx.overflow && defaultLayoutMode === "freeform") {
     decls["overflow"] = "clip";
   }
@@ -263,7 +282,7 @@ function buildAppearanceDecls(node, bundler) {
   }
 
   if (isContainer) {
-    if (fx.fill) decls["background-color"] = fx.fill;
+    if (fx.fill) decls["background-color"] = mapThemeAutoColor(fx.fill, "bg");
     if (fx.gradientEnabled && !fx.backgroundImage) {
       decls["background-image"] = `linear-gradient(${fx.gradientDir || "135deg"}, ${fx.gradientStart || "#2563eb"}, ${fx.gradientEnd || "#8b5cf6"})`;
     }
@@ -275,7 +294,7 @@ function buildAppearanceDecls(node, bundler) {
       decls["background-repeat"] = "no-repeat";
     }
     if (fx.borderWidth && Number(fx.borderWidth) > 0) {
-      decls["border"] = `${fx.borderWidth}px solid ${fx.borderColor || "#cbd5e1"}`;
+      decls["border"] = `${fx.borderWidth}px solid ${mapThemeAutoColor(fx.borderColor || "#cbd5e1", "border")}`;
     }
     if (fx.radius) decls["border-radius"] = pxToRem(fx.radius);
     if (fx.boxShadow && SHADOW_CSS[fx.boxShadow]) decls["box-shadow"] = SHADOW_CSS[fx.boxShadow];
@@ -290,7 +309,7 @@ function buildAppearanceDecls(node, bundler) {
   if (fx.lineHeight) decls["line-height"] = String(fx.lineHeight);
   if (fx.letterSpacing) decls["letter-spacing"] = `${fx.letterSpacing}px`;
   if (fx.borderWidth && Number(fx.borderWidth) > 0 && !isContainer) {
-    decls["border"] = `${fx.borderWidth}px solid ${fx.borderColor || fx.stroke || "#94a3b8"}`;
+    decls["border"] = `${fx.borderWidth}px solid ${mapThemeAutoColor(fx.borderColor || fx.stroke || "#94a3b8", "border")}`;
   }
   if (fx.boxShadow && SHADOW_CSS[fx.boxShadow] && !isContainer) {
     decls["box-shadow"] = SHADOW_CSS[fx.boxShadow];
@@ -301,16 +320,16 @@ function buildAppearanceDecls(node, bundler) {
     if (fx.gradientEnabled) {
       decls["background"] = `linear-gradient(${fx.gradientDir || "135deg"}, ${fx.gradientStart || fx.fill || "#2563eb"}, ${fx.gradientEnd || "#8b5cf6"})`;
     } else {
-      decls["background"] = fx.fill || "#e2e8f0";
+      decls["background"] = mapThemeAutoColor(fx.fill || "#e2e8f0", "bg");
     }
     if (!fx.borderWidth || Number(fx.borderWidth) <= 0) {
-      decls["border"] = `1px solid ${fx.borderColor || fx.stroke || "#94a3b8"}`;
+      decls["border"] = `1px solid ${mapThemeAutoColor(fx.borderColor || fx.stroke || "#94a3b8", "border")}`;
     }
     decls["border-radius"] = node.type === "circle" ? "50%" : pxToRem(fx.radius || 0);
   } else if (node.type === "line") {
     decls["block-size"] = "2px";
     decls["border"] = "none";
-    decls["background"] = fx.fill || "#cbd5e1";
+    decls["background"] = mapThemeAutoColor(fx.fill || "#cbd5e1", "border");
   } else if (node.type === "svg") {
     decls["color"] = fx.color || "#2563eb";
   } else if (["heading", "text", "navlink"].includes(node.type)) {
@@ -327,17 +346,17 @@ function buildAppearanceDecls(node, bundler) {
       decls["text-decoration"] = "underline";
       decls["text-underline-offset"] = "4px";
     }
-    decls["color"] = fx.color || "var(--oak-fg)";
+    decls["color"] = mapThemeAutoColor(fx.color, "fg") || "var(--oak-fg)";
   } else if (node.type === "list") {
     decls["font-size"] = pxToRem(fx.fontSize || 14);
-    decls["color"] = fx.color || "var(--oak-fg)";
+    decls["color"] = mapThemeAutoColor(fx.color, "fg") || "var(--oak-fg)";
     decls["padding-inline-start"] = "1.25rem";
   } else if (node.type === "button") {
     const variant = attrs.buttonVariant || "solid";
     const baseFill = fx.fill || "#2563eb";
     const bgCss = variant === "outline" || variant === "ghost" ? "transparent" : baseFill;
     const fgCss = variant === "outline" || variant === "ghost"
-      ? (fx.color && fx.color !== "#ffffff" ? fx.color : baseFill)
+      ? (fx.color && fx.color !== "#ffffff" ? mapThemeAutoColor(fx.color, "fg") : baseFill)
       : (fx.color || "#ffffff");
     const brdCss = variant === "outline" ? `2px solid ${baseFill}` : "none";
     const radCss = pxToRem(variant === "pill" ? 999 : (fx.radius ?? 8));
@@ -376,8 +395,8 @@ function buildAppearanceDecls(node, bundler) {
     decls["border-radius"] = pxToRem(fx.radius ?? 6);
     if (!fx.borderWidth) decls["border"] = "1.5px dashed #94a3b8";
   } else if (["textbox", "email", "password", "number", "textarea", "date", "select"].includes(node.type)) {
-    if (fx.fill) decls["background"] = fx.fill;
-    if (fx.color) decls["color"] = fx.color;
+    if (fx.fill) decls["background"] = mapThemeAutoColor(fx.fill, "bg");
+    if (fx.color) decls["color"] = mapThemeAutoColor(fx.color, "fg");
     if (fx.radius !== undefined) decls["border-radius"] = pxToRem(fx.radius);
     if (fx.fontSize) decls["font-size"] = pxToRem(fx.fontSize);
     if (node.type === "select") decls["padding"] = "0 0.625rem";
@@ -386,7 +405,7 @@ function buildAppearanceDecls(node, bundler) {
     decls["align-items"] = "center";
     decls["gap"] = "0.4375rem";
     decls["font-size"] = pxToRem(fx.fontSize || 13);
-    decls["color"] = fx.color || "var(--oak-fg)";
+    decls["color"] = mapThemeAutoColor(fx.color, "fg") || "var(--oak-fg)";
   } else if (node.type === "table") {
     decls["border-radius"] = pxToRem(fx.radius ?? 6);
     decls["overflow"] = "hidden";
@@ -396,7 +415,7 @@ function buildAppearanceDecls(node, bundler) {
     decls["font-size"] = pxToRem(fx.fontSize || 16);
     decls["font-style"] = "italic";
     decls["background"] = "var(--oak-surface)";
-    decls["color"] = fx.color || "#334155";
+    decls["color"] = mapThemeAutoColor(fx.color, "fg") || "var(--oak-text)";
   } else if (node.type === "code") {
     decls["font-family"] = fx.fontFamily || "ui-monospace, SFMono-Regular, Menlo, monospace";
     decls["font-size"] = pxToRem(fx.fontSize || 12);
@@ -416,12 +435,12 @@ function buildAppearanceDecls(node, bundler) {
     decls["justify-content"] = "center";
     decls["gap"] = "0.375rem";
   } else if (!isContainer && ["accordion", "beforeafter", "carousel", "product"].includes(node.type)) {
-    if (fx.fill) decls["background"] = fx.fill;
-    if (fx.color) decls["color"] = fx.color;
+    if (fx.fill) decls["background"] = mapThemeAutoColor(fx.fill, "bg");
+    if (fx.color) decls["color"] = mapThemeAutoColor(fx.color, "fg");
     decls["border-radius"] = pxToRem(fx.radius ?? (node.type === "carousel" || node.type === "product" ? 10 : 8));
   } else if (node.type === "nav" || t === "nav") {
-    decls["background"] = fx.fill || "var(--oak-bg)";
-    decls["color"] = fx.color || "var(--oak-fg)";
+    decls["background"] = mapThemeAutoColor(fx.fill, "bg") || "var(--oak-bg)";
+    decls["color"] = mapThemeAutoColor(fx.color, "fg") || "var(--oak-fg)";
     decls["border-radius"] = pxToRem(fx.radius ?? 8);
   }
 
@@ -452,14 +471,15 @@ function resolveContainerNaturalDisplay(layoutMode) {
   return "block";
 }
 
-function buildGeometryProps(node, vs, { parentLayoutMode, parentWidth, vpKey, needsContainerContext }) {
-  if (!vs || !vs.present || !vs.visible) {
+function buildGeometryProps(node, vs, { parentLayoutMode, parentWidth, vpKey, needsContainerContext, parentWidgetRole = "", isVerticalNav = false, allowHiddenModal = false }) {
+  if (!vs || !vs.present || (!vs.visible && !allowHiddenModal)) {
     return { display: "none" };
   }
 
   const isContainer = node.kind === "container";
   const baseW = Math.max(1, parentWidth || VIEWPORTS[vpKey].width);
   const inFlow = parentLayoutMode && parentLayoutMode !== "freeform";
+  const inWidgetGrid = parentWidgetRole === "pricing" || parentWidgetRole === "testimonials";
   const unitMode = vs.unitMode || "px";
   const sizing = vs.sizing || { widthMode: "fixed", heightMode: "fixed" };
   const layout = isContainer ? { ...DEFAULT_CONTAINER_LAYOUT, ...(vs.layout || {}) } : null;
@@ -469,7 +489,7 @@ function buildGeometryProps(node, vs, { parentLayoutMode, parentWidth, vpKey, ne
   if (vs.positionMode === "sticky") {
     geom["position"] = "sticky";
     geom["inset-block-start"] = pxToRem(vs.stickyTop ?? 0);
-    geom["inline-size"] = "100%";
+    geom["inline-size"] = isVerticalNav ? `min(100%, ${vs.width || 224}px)` : "100%";
   } else if (vs.positionMode === "fixed") {
     geom["position"] = "fixed";
     const anc = vs.fixedAnchor || "bottom-right";
@@ -483,7 +503,9 @@ function buildGeometryProps(node, vs, { parentLayoutMode, parentWidth, vpKey, ne
     geom["margin-block-end"] = "0.75rem";
   } else if (inFlow) {
     geom["position"] = "relative";
-    if (sizing.widthMode === "fill") {
+    if (inWidgetGrid) {
+      // Suppress child inline-size: 100% / flex overrides inside pricing & testimonials grid tracks
+    } else if (sizing.widthMode === "fill") {
       geom["inline-size"] = "100%";
       geom["flex"] = "1 1 0%";
     } else if (sizing.widthMode === "cqi" || unitMode === "cqi") {
@@ -507,7 +529,9 @@ function buildGeometryProps(node, vs, { parentLayoutMode, parentWidth, vpKey, ne
     geom["position"] = "absolute";
     geom["inset-inline-start"] = `${((vs.x || 0) / baseW * 100).toFixed(2)}%`;
     geom["inset-block-start"] = pxToRem(vs.y || 0);
-    if (unitMode === "cqi" || sizing.widthMode === "cqi") {
+    if (isVerticalNav) {
+      geom["inline-size"] = `min(100%, ${vs.width || 224}px)`;
+    } else if (unitMode === "cqi" || sizing.widthMode === "cqi") {
       geom["inline-size"] = `${vs.widthPercent || Math.round(((vs.width || 120) / baseW) * 100)}cqi`;
     } else if (unitMode === "clamp") {
       const maxPx = vs.width || 120;
@@ -519,16 +543,21 @@ function buildGeometryProps(node, vs, { parentLayoutMode, parentWidth, vpKey, ne
   }
 
   // Block sizing & bounds
+  const isFlowContainer = isContainer && (node.widgetRole || (layout && layout.mode !== "freeform"));
   if (unitMode === "dvh" || sizing.heightMode === "dvh") {
     const vh = Math.max(10, Math.min(100, Math.round(((vs.height || 540) / 600) * 100)));
     geom["min-block-size"] = `${vh}dvh`;
-  } else if (sizing.heightMode === "fill" && inFlow) {
+  } else if (sizing.heightMode === "fill" && inFlow && !inWidgetGrid) {
     geom["block-size"] = "100%";
+  } else if (isVerticalNav) {
+    geom["min-block-size"] = "auto";
   } else if (node.type !== "line") {
-    if ((!inFlow || node.type === "image") && vs.height && Number(vs.height) > 0) {
+    const fixedLeafHeight = node.type === "image" || node.type === "svg" || (!inFlow && !isFlowContainer);
+    if (fixedLeafHeight && vs.height && Number(vs.height) > 0) {
       geom["block-size"] = pxToRem(vs.height);
-    } else {
-      geom["min-block-size"] = pxToRem(vs.height || 32);
+      if (node.type === "svg") geom["max-block-size"] = pxToRem(vs.height);
+    } else if (!inWidgetGrid && vs.height && Number(vs.height) > 0) {
+      geom["min-block-size"] = pxToRem(vs.height);
     }
   }
   if (vs.minWidth) geom["min-inline-size"] = pxToRem(vs.minWidth);
@@ -547,9 +576,13 @@ function buildGeometryProps(node, vs, { parentLayoutMode, parentWidth, vpKey, ne
     if (needsContainerContext || isContainer) {
       geom["container-type"] = "inline-size";
     }
-    const isNavContainer = node.widgetRole === "nav";
+    const role = node.widgetRole || "";
+    const isNavContainer = role === "nav";
+    const isDedicatedWidgetLayout = ["countdown", "pricing", "testimonials"].includes(role);
     if (isNavContainer) {
       geom["display"] = "block";
+    } else if (isDedicatedWidgetLayout) {
+      // Dedicated component rules handle Countdown (column) and Pricing/Testimonials (grid)
     } else if (layout.mode === "masonry") {
       const cols = vpKey === "mobile" ? 1 : Math.max(1, Number(layout.gridCols || 2));
       geom["display"] = "block";
@@ -582,6 +615,10 @@ function buildGeometryProps(node, vs, { parentLayoutMode, parentWidth, vpKey, ne
     geom["display"] = "flex";
   } else {
     geom["display"] = "block";
+  }
+
+  if (!vs.visible && allowHiddenModal) {
+    geom["display"] = "none";
   }
 
   return geom;
@@ -694,11 +731,15 @@ export function buildOakIR(reconciledProject) {
         const effectiveVs = (rawVs && navMenu?.sticky && rawVs.positionMode !== "fixed")
           ? { ...rawVs, positionMode: "sticky" }
           : rawVs;
+        const isVerticalNav = isNav && navMenu?.orientation === "vertical";
         vpGeoms[vk] = buildGeometryProps(node, effectiveVs, {
           parentLayoutMode,
           parentWidth,
           vpKey: effectiveVk,
-          needsContainerContext
+          needsContainerContext,
+          parentWidgetRole: parentNode?.widgetRole || "",
+          isVerticalNav,
+          allowHiddenModal: isModalTarget
         });
       }
 

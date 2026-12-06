@@ -644,13 +644,36 @@ export function createStudioState(initialProject = null, onChange = null) {
     const vw = getActiveCanvasDimensions().width;
     let opts = { x: 0, y: 0, width: vw, height: 56, isClick: false, overrides: { menuId: activeMenu.id, name: "Top Navbar" } };
     if (preset === "sidebar") {
-      activeMenu.orientation = "vertical";
-      opts = { x: 0, y: 0, width: 224, height: 480, isClick: false, overrides: { menuId: activeMenu.id, name: "Sidebar Nav" } };
+      let sidebarMenu = nav.menus.find(m => m.id === "nav_sidebar" || m.orientation === "vertical");
+      if (!sidebarMenu) {
+        const clonedItems = (activeMenu.items || []).map((it, idx) => ({
+          id: createId(`nav_sb_${idx}`),
+          label: it.label,
+          linkTo: it.linkTo || "",
+          href: it.href || "",
+          children: Array.isArray(it.children) ? JSON.parse(JSON.stringify(it.children)) : []
+        }));
+        sidebarMenu = {
+          id: "nav_sidebar",
+          name: "Sidebar Menu",
+          orientation: "vertical",
+          sticky: false,
+          autoSyncPages: Boolean(activeMenu.autoSyncPages),
+          includeThemeToggle: false,
+          mobileMode: "dots",
+          collapseAt: 768,
+          includeSearch: false,
+          searchPlaceholder: "Search...",
+          mobileCtaPlacement: "header",
+          brandLabel: activeMenu.brandLabel || "oak Site",
+          cta: { label: "", linkTo: "", href: "" },
+          items: clonedItems
+        };
+        nav.menus.push(sidebarMenu);
+      }
+      opts = { x: 0, y: 0, width: 224, height: 480, isClick: false, overrides: { menuId: sidebarMenu.id, name: "Sidebar Nav" } };
     } else if (preset === "footer") {
-      activeMenu.orientation = "horizontal";
       opts = { x: 0, y: Math.max(0, getActiveCanvasDimensions().height - 64), width: vw, height: 64, isClick: false, overrides: { menuId: activeMenu.id, name: "Footer Nav" } };
-    } else {
-      activeMenu.orientation = "horizontal";
     }
     return addHtmlElementAcorn("nav", opts);
   }

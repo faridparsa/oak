@@ -6,6 +6,16 @@ Meaningful changes only. Keep entries chronological; do not rewrite old history.
 
 ## 2026-12-06
 
+### Fixed (Kestrel Audit Pass 1 & Pass 2)
+- **Pass 1 (Studio Canvas, Schema & UX):**
+  - Updated `focusSelectedAcorn()` (`src/ui/canvasStage.js`) to push intermediate parent container IDs onto `state.focusStack` when focusing nested grandchild containers (e.g., `Tabs Panel -> Tab 1`).
+  - Added `reconcileNavContainerChildren()` (`src/core/schema.js`) preserving `opts.widgetPart`/`opts.navItemId` in `wrapInLeafAcorn()` and reconciling `nav-brand`, `nav-link`, `nav-cta`, and `nav-theme` across all `PAGE`s and `VIEW`s on `syncAutoMenusWithPages()` and `studio.notify("navigation")`.
+  - Reflowed focused non-freeform containers on `addHtmlElementAcorn()` and `syncAddAcornToOtherViews()` (`src/core/state.js`), added `"form"` to `SEMANTIC_TAGS` / `SEMANTIC_CONTAINER_TAGS`, bottom-clamped `isGlobal` footers relative to target `VIEW` height in `syncGlobalAcornAcrossPages()`, disabled `#btn-panel-group` unless `selectedIds.length >= 2`, and added `normalizeCssImageUrl()` (`src/ui/renderElement.js`) for raw `data:image/svg+xml` URLs (`tests/feature-014-pass1-studio-fixes.test.js`).
+- **Pass 2 (Compiler CSS/HTML, Dark Mode & Sidebar Nav):**
+  - Changed horizontal nav `@media (min-width: ${bp + 1}px)` `overflow` from `hidden` to `visible`, unified `.oak-nav-submenu[popover]` anchor rules (`src/compiler/cssEmitter.js`), and added a runtime position guard in `oak.js` (`src/compiler/htmlEmitter.js`) so dropdown popovers stay anchored cleanly beneath triggers.
+  - Added `mapThemeAutoColor()` (`src/compiler/irBuilder.js`) plus `--oak-accent-soft` and theme-variable defaults on `.oak-input`, `.oak-table`, `.oak-check`, `.oak-alert`, and page typography (`src/compiler/cssEmitter.js`), moved `#oak-target-backdrop` inside `<main class="oak-page">` with `z-index: 9990` / `9995` modal stacking, and hid `[data-oak-acorn-id]:not(dialog):not(.oak-target-modal-open)` while keeping modal layout geometry (`allowHiddenModal`).
+  - Preserved `.oak-countdown` column layout, suppressed Pricing/Testimonials direct-child `inline-size: 100%` / `flex: 1 1 0%` overrides so CSS Grid renders side-by-side on desktop and stacks cleanly on mobile, bound `svg` `block-size`/`max-block-size` inside flow containers, used `min-block-size` without `overflow: clip` on flow Hero containers, applied `page.background` + `min-block-size: max(100dvh, ...)` onto `.page-*` as well as `body`, and updated `addNavPreset("sidebar")` (`src/core/state.js`) to use a dedicated `nav_sidebar` menu (`tests/feature-015-pass2-compiler-darkmode.test.js` & `scripts/studio-e2e-audit.mjs`: `79/79` unit tests + `162/162` Chrome E2E checks passing).
+
 ### Fixed (Studio-to-Preview Nav & Sync Parity)
 - Fixed `.acorn-group-badge` overlap in `src/ui/canvasStage.js` and `src/styles/studio.css`: removed inline badge positioning so `.acorn-group-badge` sits at `top: -20px; left: 0; opacity: 0; pointer-events: none;` and appears only on `.acorn-group-box.selected` or `:hover`.
 - Updated `renderContainerInnerChildren()` in `src/ui/canvasStage.js` to delegate `widgetRole === "nav"` containers directly to `applyHtmlNodeVisual()`, keeping Studio canvas `Top Navbar` live-synced with Navigation Panel edits (`#nav-include-search`, `#nav-add-item`, `#nav-brand`, `#nav-cta-label`) in a 3-column Grid.

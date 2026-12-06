@@ -465,6 +465,8 @@ async function main() {
       JSON.stringify(studioNavLive)
     );
 
+    const groupBtnDisabledOne = await evalJs(browser, sid, `Boolean(document.getElementById('btn-panel-group')?.disabled)`);
+    rec.assert(groupBtnDisabledOne, "Studio UI disables #btn-panel-group unless >= 2 Acorns selected");
     await clickUi(browser, sid, "#rtab-properties");
     rec.pass("Nav Preset v2: top-bar + sticky + search + collapseAt=768 + drawer CTA + theme-toggle + dropdown");
 
@@ -800,15 +802,43 @@ async function main() {
       }
       rec.pass(`Composite Widget created via UI: ${wType}`);
     }
-    // Create a second Nav menu before adding Sidebar Nav preset so Home keeps horizontal Top Navbar
-    await clickUi(browser, sid, "#rtab-navigation");
-    await clickUi(browser, sid, "#nav-new-menu");
-    await clickUi(browser, sid, "#rtab-properties");
+    // Test grandchild FOCUS -> into Tab 1 inside Widget tabs via Left Panel layer-list click, then exit cleanly back to Widgets page
+    await evalJs(browser, sid, `(() => {
+      const row = Array.from(document.querySelectorAll('#layer-list .layer-item')).find(r => r.querySelector('.layer-name')?.textContent?.trim() === 'Tab 1');
+      if (row) row.click();
+    })()`);
+    await waitMs(40);
+    await evalJs(browser, sid, `document.getElementById('btn-focus')?.click()`);
+    await settleStudioAnimations(browser, sid);
+    const grandchildFocusCheck = await evalJs(browser, sid, `({
+      crumb: document.getElementById('schema-crumb')?.textContent || '',
+      layers: document.querySelectorAll('#layer-list .layer-item').length
+    })`);
+    rec.assert(
+      grandchildFocusCheck.crumb.includes("Widget tabs") && grandchildFocusCheck.crumb.includes("Tab 1") && grandchildFocusCheck.layers >= 2,
+      "Pass 1 Chrome: grandchild FOCUS -> navigates into Widget tabs -> Tab 1 cleanly",
+      JSON.stringify(grandchildFocusCheck)
+    );
+    if (grandchildFocusCheck.crumb.includes("Tab 1")) {
+      await goBackUi(browser, sid);
+      await goBackUi(browser, sid);
+    } else if (grandchildFocusCheck.crumb.includes("Widget tabs")) {
+      await goBackUi(browser, sid);
+    }
+
+    // Add Sidebar Nav preset directly without touching nav_main orientation
     await clickUi(browser, sid, `[data-flyout="fly-nav"]`);
     await clickUi(browser, sid, `[data-add-nav="sidebar"]`);
     await setInputUi(browser, sid, "#insp-x", "672");
     await setInputUi(browser, sid, "#insp-y", "928");
     await clickUi(browser, sid, "#rtab-properties");
+    const sbMenuCheck = await evalJs(browser, sid, `(() => {
+      document.getElementById('rtab-navigation')?.click();
+      const opts = Array.from(document.querySelectorAll('#nav-active-menu option')).map(o => o.value + ':' + o.textContent);
+      document.getElementById('rtab-properties')?.click();
+      return opts;
+    })()`);
+    rec.assert(sbMenuCheck.some(o => o.startsWith("nav_sidebar:")), "Pass 2 Chrome: Sidebar Nav creates dedicated nav_sidebar without mutating nav_main", JSON.stringify(sbMenuCheck));
     rec.pass("Composite Widget created via UI: vertical sidebar nav");
 
     // 8. Create PAGE 3 ("Responsive") for Full-bleed >1440px, Multi-VIEW sync & Mobile-only tests
@@ -1283,7 +1313,46 @@ async function main() {
     rec.assert(!desktopNavCheck.drawerOpenAfterResize, "Desktop 1280px Nav v2: matchMedia auto-closes open drawer above collapseAt");
     rec.assert(desktopNavCheck.links44, "Desktop 1280px Nav v2: visible links/CTAs/theme toggles meet >=44px tap height & width");
 
-    // Check Widgets page keyboard & interactions in Exported Site (`widgets.html`)
+    // Check Desktop 1280px Pass 2: Popover dropdown position, Dark Mode contrast, and Modal stacking above fixed theme toggle
+    await evalJs(browser, expSid, `(() => { const popBtn = document.querySelector('.oak-nav [popovertarget]'); popBtn?.click(); })()`);
+    await waitMs(80);
+    const desktopPass2Home = await evalJs(browser, expSid, `(() => {
+      const popBtn = document.querySelector('.oak-nav [popovertarget]');
+      const pop = popBtn ? document.getElementById(popBtn.getAttribute('popovertarget')) : null;
+      const br = popBtn?.getBoundingClientRect();
+      const pr = pop?.getBoundingClientRect();
+      const popPositionedBelow = Boolean(br && pr && pr.height > 10 && pr.top >= br.bottom - 4 && Math.abs(pr.left - br.left) <= 48);
+
+      // Toggle Dark Mode & check contrast
+      document.querySelector('[data-oak-theme-toggle]')?.click();
+      const navEl = document.querySelector('.oak-nav');
+      const chkEl = document.querySelector('.oak-check');
+      const isDark = document.documentElement.classList.contains('oak-dark');
+      const navBg = navEl ? getComputedStyle(navEl).backgroundColor : '';
+      const navFg = navEl ? getComputedStyle(navEl).color : '';
+      const chkFg = chkEl ? getComputedStyle(chkEl).color : '';
+
+      // Open modal & verify backdrop z-index ordering
+      document.querySelector('[data-oak-btn-action="toggle-modal"]')?.click();
+      const bd = document.getElementById('oak-target-backdrop');
+      const mod = document.querySelector('.oak-target-modal-open, dialog.oak-dialog[open]');
+      const bdZ = bd ? Number(getComputedStyle(bd).zIndex) : 0;
+      const modZ = mod ? Number(getComputedStyle(mod).zIndex) || 9999 : 0;
+      return { popPositionedBelow, br: br?.toJSON(), pr: pr?.toJSON(), isDark, navBg, navFg, chkFg, bdZ, modZ, modalOpen: Boolean(mod) };
+    })()`);
+    rec.assert(desktopPass2Home.popPositionedBelow, "Pass 2 Chrome 1280px: Dropdown popover anchors directly beneath trigger button", JSON.stringify(desktopPass2Home));
+    rec.assert(
+      desktopPass2Home.isDark && desktopPass2Home.navBg === "rgb(15, 23, 42)" && desktopPass2Home.navFg === "rgb(248, 250, 252)" && desktopPass2Home.chkFg === "rgb(248, 250, 252)",
+      "Pass 2 Chrome 1280px: Dark Mode maps navbar & form check colors cleanly with crisp contrast",
+      JSON.stringify(desktopPass2Home)
+    );
+    rec.assert(
+      desktopPass2Home.modalOpen && desktopPass2Home.bdZ >= 9990 && desktopPass2Home.modZ >= desktopPass2Home.bdZ,
+      "Pass 2 Chrome 1280px: Modal and backdrop render cleanly above fixed controls",
+      JSON.stringify(desktopPass2Home)
+    );
+
+    // Check Widgets page keyboard & interactions + Pass 2 layouts in Exported Site (`widgets.html`)
     const loadExpW = browser.onceEvent("Page.loadEventFired", expSid);
     await browser.cdp("Page.navigate", { url: `http://127.0.0.1:${expPort}/widgets.html` }, expSid);
     await loadExpW;
@@ -1299,9 +1368,38 @@ async function main() {
       const firstHidden = getComputedStyle(panels[0]).display === 'none';
       btns[btns.length - 1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
       const firstBack = btns[0].classList.contains('is-active');
-      return { lastActive, firstHidden, firstBack };
+
+      const cd = document.querySelector('.oak-countdown');
+      const pr = document.querySelector('.oak-pricing');
+      const prCards = Array.from(document.querySelectorAll('.oak-pricing-card')).map(c => c.getBoundingClientRect().toJSON());
+      const ts = document.querySelector('.oak-testimonials');
+      const tsCards = Array.from(document.querySelectorAll('.oak-testimonial-card')).map(c => c.getBoundingClientRect().toJSON());
+      const sb = document.querySelector('.sidebar-nav');
+      const sbRect = sb ? sb.getBoundingClientRect().toJSON() : null;
+      return {
+        lastActive, firstHidden, firstBack,
+        cdDir: cd ? getComputedStyle(cd).flexDirection : '',
+        prDisplay: pr ? getComputedStyle(pr).display : '',
+        prMultiCol: prCards.length >= 2 && Math.abs(prCards[0].top - prCards[1].top) <= 4 && prCards[1].left > prCards[0].left,
+        tsDisplay: ts ? getComputedStyle(ts).display : '',
+        tsMultiCol: tsCards.length >= 2 && Math.abs(tsCards[0].top - tsCards[1].top) <= 4 && tsCards[1].left > tsCards[0].left,
+        sbCompact: Boolean(sbRect && sbRect.height < 470 && sbRect.width <= 320),
+        sbRect
+      };
     })()`);
     rec.assert(expWCheck.lastActive && expWCheck.firstHidden && expWCheck.firstBack, "Exported Widgets: Keyboard End/Home tabs + [hidden] display:none work", JSON.stringify(expWCheck));
+    rec.assert(expWCheck.cdDir === "column", "Pass 2 Chrome 1280px: Countdown preserves flex-direction: column", expWCheck.cdDir);
+    rec.assert(expWCheck.prDisplay === "grid" && expWCheck.prMultiCol, "Pass 2 Chrome 1280px: Pricing cards align in multi-column CSS Grid", JSON.stringify(expWCheck));
+    rec.assert(expWCheck.tsDisplay === "grid" && expWCheck.tsMultiCol, "Pass 2 Chrome 1280px: Testimonials align side-by-side in CSS Grid", JSON.stringify(expWCheck));
+    rec.assert(expWCheck.sbCompact, "Pass 2 Chrome 1280px: Sidebar Nav stays compact vertical width/height", JSON.stringify(expWCheck.sbRect));
+
+    await browser.cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: true }, expSid);
+    await waitMs(100);
+    const mobileWidgetsCheck = await evalJs(browser, expSid, `(() => {
+      const prCards = Array.from(document.querySelectorAll('.oak-pricing-card')).map(c => c.getBoundingClientRect().toJSON());
+      return { stacked: prCards.length >= 2 && prCards[1].top > prCards[0].bottom - 4, prCards };
+    })()`);
+    rec.assert(mobileWidgetsCheck.stacked, "Pass 2 Chrome 390px: Pricing cards stack cleanly vertically on Mobile", JSON.stringify(mobileWidgetsCheck));
 
     // Check ALL 5 Viewport Widths including 1920px Ultrawide on `responsive.html`
     for (const width of [390, 960, 1280, 1440, 1920]) {

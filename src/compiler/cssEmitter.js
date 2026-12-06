@@ -21,13 +21,19 @@ function mapPageTypColor(val) {
 }
 
 function buildPageRule(page) {
-  const normHeight = page.viewHeights?.normal || 540;
+  const maxContentBottom = (page.children || []).reduce((acc, node) => {
+    const nvs = node?.viewStates?.normal;
+    if (!nvs || !nvs.present || nvs.visible === false) return acc;
+    return Math.max(acc, (Number(nvs.y) || 0) + (Number(nvs.height) || 0));
+  }, 0);
+  const normHeight = Math.max(page.viewHeights?.normal || 540, maxContentBottom + (Number(page.padding) || 0));
   const pgCls = `.page-${sanitizeClassId(page.id)}`;
   const bg = page.background || {};
   const typ = page.typography || {};
   const ovx = page.overflowX || "hidden";
   const props = {
     "min-block-size": `max(100dvh, ${pxToRem(normHeight)})`,
+    "block-size": "auto",
     "padding": pxToRem(page.padding || 0),
     "overflow-x": ovx === "hidden" ? "clip" : ovx
   };
@@ -54,11 +60,17 @@ function buildPageRule(page) {
     bgLayers.push(`url('${bg.image}')`);
   }
   if (bgLayers.length) {
+    bodyBgProps["min-block-size"] = "100dvh";
     bodyBgProps["background-image"] = bgLayers.join(", ");
     bodyBgProps["background-size"] = bg.size || "cover";
     bodyBgProps["background-position"] = bg.position || "50% 50%";
     bodyBgProps["background-repeat"] = bg.repeat || "no-repeat";
-    Object.assign(props, bodyBgProps);
+    bodyBgProps["background-attachment"] = "fixed";
+    props["background-image"] = bodyBgProps["background-image"];
+    props["background-size"] = bg.image ? (bg.size || "cover") : "100% 100%";
+    props["background-position"] = bodyBgProps["background-position"];
+    props["background-repeat"] = "no-repeat";
+    if (bodyBgProps["background-color"]) props["background-color"] = bodyBgProps["background-color"];
   } else if (bodyBgProps["background-color"]) {
     props["background-color"] = bodyBgProps["background-color"];
   }
@@ -237,7 +249,8 @@ export function emitStylesCss(ir) {
 
   // 3. Base Layer (Typography, Page containers, Per-node Base Geometry & Anchor names)
   chunks.push("@layer base {");
-  chunks.push("  body { font-family: var(--oak-font-body), -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif; color: var(--oak-text); background: var(--oak-bg); transition: background 0.2s, color 0.2s; }");
+  chunks.push("  html { min-block-size: 100%; }");
+  chunks.push("  body { font-family: var(--oak-font-body), -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif; color: var(--oak-text); background: var(--oak-bg); min-block-size: 100%; transition: background 0.2s, color 0.2s; }");
   chunks.push("  h1, h2, h3, h4, h5, h6 { font-family: var(--oak-font-heading), inherit; }");
 
   const baseGeomRules = [];
@@ -405,6 +418,9 @@ export function emitStylesCss(ir) {
   chunks.push("  [data-oak-acorn-id]:not(dialog):not(.oak-target-modal-open) { display: none !important; }");
   chunks.push("  dialog.oak-dialog[open] { display: flex !important; flex-direction: column; margin: auto; max-inline-size: 92%; max-block-size: 88dvh; overflow: auto; box-shadow: 0 24px 60px rgba(0,0,0,0.35); }");
   chunks.push("  .oak-target-modal-open { display: flex !important; flex-direction: column; position: fixed !important; inset-block-start: 50% !important; inset-inline-start: 50% !important; transform: translate(-50%, -50%) !important; z-index: 9995 !important; max-inline-size: 92% !important; max-block-size: 88dvh !important; overflow: auto !important; box-shadow: 0 24px 60px rgba(0,0,0,0.35) !important; background: var(--oak-bg); color: var(--oak-fg); }");
+  chunks.push("  :root[data-theme='dark'] .oak-alert, :root.oak-dark .oak-alert { background: #1e293b; border-color: #3b82f6; color: #e0f2fe; }");
+  chunks.push("  :root[data-theme='dark'] .oak-alert h1, :root[data-theme='dark'] .oak-alert h2, :root[data-theme='dark'] .oak-alert h3, :root[data-theme='dark'] .oak-alert h4, :root[data-theme='dark'] .oak-alert h5, :root[data-theme='dark'] .oak-alert h6, :root[data-theme='dark'] .oak-alert p, :root[data-theme='dark'] .oak-alert span, :root[data-theme='dark'] .oak-alert li, :root[data-theme='dark'] .oak-alert a:not(.oak-btn), :root.oak-dark .oak-alert h1, :root.oak-dark .oak-alert h2, :root.oak-dark .oak-alert h3, :root.oak-dark .oak-alert h4, :root.oak-dark .oak-alert h5, :root.oak-dark .oak-alert h6, :root.oak-dark .oak-alert p, :root.oak-dark .oak-alert span, :root.oak-dark .oak-alert li, :root.oak-dark .oak-alert a:not(.oak-btn) { color: #e0f2fe; }");
+  chunks.push("  :root[data-theme='dark'] .oak-alert .oak-btn--ghost, :root[data-theme='dark'] .oak-alert .oak-btn--outline, :root.oak-dark .oak-alert .oak-btn--ghost, :root.oak-dark .oak-alert .oak-btn--outline { color: #93c5fd; border-color: #60a5fa; }");
   chunks.push("  @media (prefers-reduced-motion: reduce) {");
   chunks.push("    *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }");
   chunks.push("    [data-oak-reveal] { opacity: 1 !important; transform: none !important; transition: none !important; animation: none !important; }");

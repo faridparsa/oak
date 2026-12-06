@@ -7,7 +7,7 @@
 - **Current focus:** Kestrel Audit Pass 1 (Studio grandchild `FOCUS ->`, bound `nav` container reconciliation, `flex-col` container reflow, `<form>` semantic tag, global footer `y`-clamping, disabled `+ Group`, SVG `data:` URI normalization) & Pass 2 (nav popover positioning, automatic Dark Mode tokens + modal/backdrop stacking, hidden non-`<dialog>` modal targets, Countdown/Pricing/Testimonials/SVG/Hero/About-gradient compiler fixes, independent `nav_sidebar`) verified
 - **Last updated:** 2026-12-06
 - **Last commit:** `d6c11a5` (Pass 2 commit pending)
-- **Last test run:** `find src scripts tests -name '*.js' -o -name '*.mjs' | xargs node --check && node --test tests/feature-*.test.js && node scripts/studio-e2e-audit.mjs` (PASS: `79/79` unit tests + `162/162` Chrome E2E checks passed, 0 failed) on 2026-12-06
+- **Last test run:** `find src scripts tests -name '*.js' -o -name '*.mjs' | xargs node --check && node --test tests/feature-*.test.js && node scripts/studio-e2e-audit.mjs` (PASS: `82/82` unit tests + `162/162` Chrome E2E checks passed, 0 failed) on 2026-12-06
 
 ## Progress
 - [x] Initial folder and README structure created

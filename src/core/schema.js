@@ -239,12 +239,21 @@ export function reconcileNavContainerChildren(project, targetMenuId = null, fgCo
         if (menu && (!targetMenuId || menu.id === targetMenuId)) {
           node.menuId = menu.id;
           const existing = Array.isArray(node.children) ? node.children : [];
-          const existingBrand = existing.find(c => c.widgetPart === "nav-brand");
-          const existingLinks = existing.filter(c => c.widgetPart === "nav-link");
-          const existingCta = existing.find(c => c.widgetPart === "nav-cta");
-          const existingTheme = existing.find(c => c.widgetPart === "nav-theme");
+          const getPart = (c, idx) => {
+            if (c.widgetPart) return c.widgetPart;
+            const leafType = getLeafHtmlChild(c)?.type;
+            if (leafType === "navlink") return "nav-link";
+            if (leafType === "themetoggle") return "nav-theme";
+            if (leafType === "button") return "nav-cta";
+            if (leafType === "heading" && idx === 0) return "nav-brand";
+            return "";
+          };
+          const existingBrand = existing.find((c, idx) => getPart(c, idx) === "nav-brand");
+          const existingLinks = existing.filter((c, idx) => getPart(c, idx) === "nav-link");
+          const existingCta = existing.find((c, idx) => getPart(c, idx) === "nav-cta");
+          const existingTheme = existing.find((c, idx) => getPart(c, idx) === "nav-theme");
           const customChildren = existing.filter(
-            c => !["nav-brand", "nav-link", "nav-cta", "nav-theme"].includes(c.widgetPart)
+            (c, idx) => !["nav-brand", "nav-link", "nav-cta", "nav-theme"].includes(getPart(c, idx))
           );
 
           const sampleLeaf = existingLinks.length > 0 ? getLeafHtmlChild(existingLinks[0]) : null;

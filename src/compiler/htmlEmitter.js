@@ -87,8 +87,12 @@ ${indent}      </li>`;
 
 function renderNavMarkup(node, currentPageId, pageHrefMap, navigation, indent, ctx, isStructuredContainer) {
   const menus = navigation?.menus || [];
-  const menuId = node.menuId || node.attrs?.menuId || navigation?.activeMenuId;
-  const menu = menus.find(m => m.id === menuId) || menus[0] || {
+  const requestedMenuId = node.menuId || node.attrs?.menuId;
+  const boundMenu = requestedMenuId
+    ? menus.find(m => m.id === requestedMenuId)
+    : (menus.find(m => m.id === navigation?.activeMenuId) || menus[0] || null);
+  const hasBoundMenu = Boolean(boundMenu);
+  const menu = boundMenu || {
     id: "nav_main",
     name: "Main Menu",
     orientation: "horizontal",
@@ -116,22 +120,36 @@ function renderNavMarkup(node, currentPageId, pageHrefMap, navigation, indent, c
   if (isStructuredContainer) {
     const visKids = (node.children || []).filter(isNodeVisibleAnywhere)
       .sort((a, b) => (a.viewStates?.normal?.zIndex || 0) - (b.viewStates?.normal?.zIndex || 0));
-    const brandChild = visKids.find(c => c.widgetPart === "nav-brand");
-    if (brandChild?.text) brandLabel = brandChild.text;
-    const linkChildren = visKids.filter(c => c.type === "navlink");
-    themeChild = visKids.find(c => c.type === "themetoggle");
-    ctaChild = visKids.find(c => c.widgetPart === "nav-cta");
+    const brandChild = visKids.find((c, idx) => c.widgetPart === "nav-brand" || (!c.widgetPart && idx === 0 && c.type === "heading"));
+    const linkChildren = visKids.filter(c => c.widgetPart === "nav-link" || c.type === "navlink");
+    themeChild = visKids.find(c => c.widgetPart === "nav-theme" || c.type === "themetoggle");
+    ctaChild = visKids.find(c => c.widgetPart === "nav-cta" || (!c.widgetPart && c.type === "button"));
     const otherKids = visKids.filter(c => c !== brandChild && !linkChildren.includes(c) && c !== themeChild && c !== ctaChild);
-    if (linkChildren.length > 0) {
-      listSource = linkChildren.map((c, idx) => {
-        const menuMatch = (menu.items || [])[idx];
-        return {
+
+    // Prefer the authoritative project.navigation menu when bound to menuId so stale children never shadow panel edits
+    if (!hasBoundMenu) {
+      if (brandChild?.text) brandLabel = brandChild.text;
+      if (linkChildren.length > 0) {
+        listSource = linkChildren.map((c, idx) => {
+          const menuMatch = (menu.items || [])[idx];
+          return {
+            label: c.text || "Link",
+            linkTo: c.linkTo || menuMatch?.linkTo || "",
+            href: c.attrs?.href || menuMatch?.href || "",
+            children: menuMatch?.children || []
+          };
+        });
+      }
+    } else {
+      if (!menu.brandLabel && brandChild?.text) brandLabel = brandChild.text;
+      if ((!menu.items || menu.items.length === 0) && linkChildren.length > 0) {
+        listSource = linkChildren.map(c => ({
           label: c.text || "Link",
-          linkTo: c.linkTo || menuMatch?.linkTo || "",
-          href: c.attrs?.href || menuMatch?.href || "",
-          children: menuMatch?.children || []
-        };
-      });
+          linkTo: c.linkTo || "",
+          href: c.attrs?.href || "",
+          children: []
+        }));
+      }
     }
     otherKidsHtml = otherKids
       .map(c => renderIrNodeHtml(c, currentPageId, pageHrefMap, navigation, ctx, indent + "    "))
@@ -139,15 +157,21 @@ function renderNavMarkup(node, currentPageId, pageHrefMap, navigation, indent, c
       .join("\n");
   }
 
-  if (menu.includeThemeToggle || themeChild) ctx.hasThemeToggle = true;
-  const themeToggleBtn = (menu.includeThemeToggle || themeChild)
+  const showThemeToggle = hasBoundMenu ? Boolean(menu.includeThemeToggle) : Boolean(menu.includeThemeToggle || themeChild);
+  if (showThemeToggle) ctx.hasThemeToggle = true;
+  const themeToggleBtn = showThemeToggle
     ? `\n${indent}    <button type="button" class="oak-nav-theme oak-theme-toggle" data-oak-theme-toggle="true" aria-label="Toggle dark mode">&#9790; ${escapeHtml(themeChild?.text || "Dark Mode")}</button>`
     : "";
 
-  const ctaHref = ctaChild
-    ? (ctaChild.linkTo && pageHrefMap.get(ctaChild.linkTo) ? pageHrefMap.get(ctaChild.linkTo) : (ctaChild.attrs?.href || "#"))
-    : (menu.cta?.label ? resolveNavHref(menu.cta, pageHrefMap) : "");
-  const ctaLbl = ctaChild ? ctaChild.text : (menu.cta?.label || "");
+  const useMenuCta = hasBoundMenu ? Boolean(menu.cta?.label && String(menu.cta.label).trim()) : Boolean(ctaChild || menu.cta?.label);
+  const ctaHref = useMenuCta
+    ? (hasBoundMenu
+      ? resolveNavHref(menu.cta || {}, pageHrefMap)
+      : (ctaChild
+        ? (ctaChild.linkTo && pageHrefMap.get(ctaChild.linkTo) ? pageHrefMap.get(ctaChild.linkTo) : (ctaChild.attrs?.href || "#"))
+        : resolveNavHref(menu.cta || {}, pageHrefMap)))
+    : "";
+  const ctaLbl = useMenuCta ? ((hasBoundMenu ? menu.cta?.label : ctaChild?.text || menu.cta?.label) || "") : "";
   const ctaInDrawer = menu.mobileCtaPlacement === "drawer";
   const headerCtaCls = ctaInDrawer ? "oak-nav-cta oak-nav-cta--header oak-nav-cta--drawer-only" : "oak-nav-cta oak-nav-cta--header";
   const headerCtaMarkup = ctaLbl

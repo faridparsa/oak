@@ -388,6 +388,7 @@ export function createStudioState(initialProject = null, onChange = null) {
     ensureProjectNavigation(project);
     ensureProjectTokens(project);
     ensureProjectCustomCode(project);
+    reconcileNavContainerChildren(project, null, project.tokens?.primaryColor || "#2563eb");
     const firstPage = getPageAcorns(project.root)[0];
     state.currentViewport = project.settings?.currentViewport || DEFAULT_VIEWPORT;
     state.rulerEnabled = Boolean(project.settings?.rulerEnabled ?? DEFAULT_RULER_ENABLED);

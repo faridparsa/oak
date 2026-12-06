@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { getLeafHtmlChild, getPageAcorns, getViewAcorn } from "../src/core/schema.js";
 import { createStudioState } from "../src/core/state.js";
 import { compileProjectToStaticFiles } from "../src/compiler/staticExporter.js";
+import { buildPreviewTabHtml } from "../src/compiler/previewBuilder.js";
 
 test("Pass 2.1: Horizontal nav emits overflow: visible above collapseAt and .oak-nav-submenu[popover] anchor positioning", () => {
   const studio = createStudioState();
@@ -138,4 +139,91 @@ test("Pass 2.5: addNavPreset('sidebar') creates dedicated nav_sidebar without mu
   assert.ok(sbMatch, "expected .sidebar-nav rule");
   assert.doesNotMatch(sbMatch[0], /block-size:\s*30rem/);
   assert.doesNotMatch(sbMatch[0], /inline-size:\s*100%/);
+});
+
+test("Pass 2.6: htmlEmitter prefers bound project.navigation menu over stale nav children, and loadProject reconciles across VIEWs", () => {
+  const studio = createStudioState();
+  const topNav = studio.addNavPreset("top-bar");
+  const aboutPage = studio.createPageAcorn("About", "blank");
+
+  // Simulate an imported project whose navigation menu was updated while nav ACORN children still hold stale brand/links
+  const imported = JSON.parse(JSON.stringify(studio.state.project));
+  imported.navigation.menus[0].brandLabel = "Kestrel Roasters";
+  imported.navigation.menus[0].cta = { label: "Order Beans", linkTo: aboutPage.id, href: "" };
+  imported.navigation.menus[0].includeThemeToggle = true;
+  imported.navigation.menus[0].items = [
+    { id: "n1", label: "Home", linkTo: "page_home", href: "", children: [] },
+    { id: "n2", label: "Catalog", linkTo: aboutPage.id, href: "", children: [{ id: "s1", label: "Single Origin", linkTo: aboutPage.id, href: "" }] }
+  ];
+
+  // Put stale child values inside mobile & normal nav containers
+  for (const vp of ["mobile", "normal"]) {
+    const viewNav = getViewAcorn(getPageAcorns(imported.root)[0], vp).children.find(c => c.id === topNav.id || c.widgetRole === "nav");
+    const brandChild = viewNav.children.find(c => c.widgetPart === "nav-brand");
+    getLeafHtmlChild(brandChild).text = "Arghavan Booyeh";
+    const staleLink = viewNav.children.find(c => c.widgetPart === "nav-link");
+    getLeafHtmlChild(staleLink).text = "Exhibitions";
+  }
+
+  // Even BEFORE loadProject reconciliation, compiler prefers bound menu definition over stale children
+  const files = compileProjectToStaticFiles(imported);
+  const indexHtml = files.find(f => f.path === "index.html")?.content || "";
+  const pvHtml = buildPreviewTabHtml(imported, "page_home");
+  for (const outHtml of [indexHtml, pvHtml]) {
+    assert.match(outHtml, /Kestrel Roasters/);
+    assert.match(outHtml, /Catalog/);
+    assert.match(outHtml, /Order Beans/);
+    assert.match(outHtml, /data-oak-theme-toggle/);
+    assert.doesNotMatch(outHtml, /Arghavan Booyeh/);
+    assert.doesNotMatch(outHtml, /Exhibitions/);
+  }
+
+  // loadProject reconciles structured nav children across all VIEWs to match bound menu
+  studio.loadProject(imported);
+  for (const vp of ["mobile", "normal", "wide", "xwide"]) {
+    const viewNav = getViewAcorn(getPageAcorns(studio.state.project.root)[0], vp).children.find(c => c.widgetRole === "nav");
+    assert.equal(getLeafHtmlChild(viewNav.children.find(c => c.widgetPart === "nav-brand"))?.text, "Kestrel Roasters");
+    const linkLabels = viewNav.children.filter(c => c.widgetPart === "nav-link").map(c => getLeafHtmlChild(c)?.text);
+    assert.deepEqual(linkLabels, ["Home", "Catalog"]);
+  }
+});
+
+test("Pass 2.7: full-page gradient encloses deep freeform elements and extends cleanly past 100vh on scroll", () => {
+  const studio = createStudioState();
+  const about = studio.createPageAcorn("About", "blank");
+  about.background = {
+    ...(about.background || {}),
+    gradientEnabled: true,
+    gradientDir: "135deg",
+    gradientStart: "#fef3c7",
+    gradientEnd: "#e0e7ff"
+  };
+  // Add an element well below default 900px viewport height
+  studio.addHtmlElementAcorn("text", { x: 40, y: 1680, width: 420, height: 140, isClick: false });
+
+  const files = compileProjectToStaticFiles(studio.state.project);
+  const css = files.find(f => f.path === "styles.css")?.content || "";
+  const clsId = about.id.replace(/[^a-z0-9_-]/gi, "_");
+
+  assert.match(css, /html \{ min-block-size: 100%; \}/);
+  const bodyRule = css.match(new RegExp(`body:has\\(> \\.page-${clsId}\\) \\{[^}]+\\}`))?.[0] || "";
+  const pageRule = css.match(new RegExp(`\\.page-${clsId} \\{[^}]+\\}`))?.[0] || "";
+  assert.match(bodyRule, /background-attachment:\s*fixed;/);
+  assert.match(bodyRule, /min-block-size:\s*100dvh;/);
+  const minBlockMatch = pageRule.match(/min-block-size:\s*max\(100dvh,\s*([0-9.]+)rem\);/);
+  assert.ok(minBlockMatch && Number(minBlockMatch[1]) >= 113.75, `expected full-content min-block-size >= 113.75rem, got ${pageRule}`);
+  assert.match(pageRule, /block-size:\s*auto;/);
+  assert.match(pageRule, /background-size:\s*100% 100%;/);
+});
+
+test("Pass 2.8: Dark Mode .oak-alert contrast overrides sit in @layer overrides with light text over dark surface", () => {
+  const studio = createStudioState();
+  studio.addHtmlElementAcorn("alert", { x: 40, y: 80, width: 480, height: 120, isClick: true });
+  const files = compileProjectToStaticFiles(studio.state.project);
+  const css = files.find(f => f.path === "styles.css")?.content || "";
+  const overridesBlock = css.split("@layer overrides")[1] || "";
+
+  assert.match(overridesBlock, /:root\[data-theme='dark'\] \.oak-alert, :root\.oak-dark \.oak-alert \{ background: #1e293b; border-color: #3b82f6; color: #e0f2fe; \}/);
+  assert.match(overridesBlock, /:root\.oak-dark \.oak-alert h2[^}]*color: #e0f2fe;/);
+  assert.match(overridesBlock, /:root\.oak-dark \.oak-alert \.oak-btn--outline \{ color: #93c5fd; border-color: #60a5fa; \}/);
 });

@@ -12,6 +12,11 @@
 secrets/
 credentials/
 
+# Internal project management and agent documentation
+AGENTS.md
+project-management/
+docs/
+
 # Common dependencies and generated output
 node_modules/
 vendor/

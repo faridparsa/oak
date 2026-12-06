@@ -8,13 +8,15 @@ import { pathToFileURL } from "node:url";
 
 import { VIEWPORTS, VP_ORDER } from "../src/core/constants.js";
 import { parseOakProject } from "../src/core/oakFile.js";
-import { createDefaultOakProject, getLeafHtmlChild, isLeafAcorn } from "../src/core/schema.js";
+import { createDefaultOakProject, getLeafHtmlChild } from "../src/core/schema.js";
+import { createStudioState } from "../src/core/state.js";
 import { compileProject } from "../src/compiler/index.js";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
-const SAMPLE_OAK_PATH = "/Volumes/es/Projects/oakTest/sample/Aetheris Abyssal Observatory.oak";
-const OUT_DIR = "/Volumes/es/Projects/oakTest/academic";
-const CHROME_PATH = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const SAMPLE_OAK_PATH = process.env.OAK_SAMPLE_PATH || path.resolve(REPO_ROOT, "..", "oakTest/sample/Aetheris Abyssal Observatory.oak");
+const ARTIST_OAK_PATH = process.env.OAK_ARTIST_PATH || path.resolve(REPO_ROOT, "..", "oakTest/sample/artist.oak");
+const OUT_DIR = process.env.OAK_BENCHMARK_OUT_DIR || path.resolve(REPO_ROOT, "..", "oakTest/academic");
+const CHROME_PATH = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const MIME_MAP = {
   ".html": "text/html; charset=utf-8",
@@ -620,14 +622,14 @@ async function runLighthouseSuite(project, label) {
 
 function formatMarkdownReport(results) {
   const lines = [];
-  lines.push("# Oak Compiler (`9e350eb`) Empirical Benchmark Report");
+  lines.push(`# Oak Compiler (Oak-Fluid \`${results.commit}\`) Empirical Benchmark Report`);
   lines.push("");
   lines.push(`Generated: ${results.timestamp}`);
   lines.push(`Runtime: Node ${results.environment.nodeVersion}, ${results.environment.chromeVersion}, Lighthouse ${results.environment.lighthouseVersion}`);
   lines.push("");
-  lines.push("## 1. Output Economy (New Compiler `9e350eb` vs. Legacy `9e350eb~1`)");
+  lines.push(`## 1. Output Economy (Oak-Fluid \`${results.commit}\` vs. Legacy \`${results.baselineCommit}\`)`);
   lines.push("");
-  lines.push("| Project | Metric | Legacy (`9e350eb~1`) | New (`9e350eb`) | Change |");
+  lines.push(`| Project | Metric | Legacy (\`${results.baselineCommit}\`) | Oak-Fluid (\`${results.commit}\`) | Change |`);
   lines.push("|---|---:|---:|---:|---:|");
   const fmtDeltaPct = (r) => r > 0 ? `-${r}%` : (r < 0 ? `+${Math.abs(r)}%` : "0%");
   for (const e of results.outputEconomy) {
@@ -689,42 +691,79 @@ function formatMarkdownReport(results) {
   return lines.join("\n") + "\n";
 }
 
+function buildBistroBenchmarkProject() {
+  const studio = createStudioState(createDefaultOakProject("Culinary Bistro"));
+  const home = studio.state.pages[0];
+  home.name = "Home";
+  studio.state.focusStack = [home.id];
+  studio.applyPageTemplate(home, "restaurant");
+  studio.insertSectionSnippet("hero");
+  studio.insertSectionSnippet("footer");
+  studio.createPageAcorn("Gallery", "portfolio");
+  studio.createPageAcorn("Contact", "contact");
+  studio.syncAllPagesFromView("normal");
+  return studio.state.project;
+}
+
+function buildSaasBenchmarkProject() {
+  const studio = createStudioState(createDefaultOakProject("Nebula SaaS"));
+  const home = studio.state.pages[0];
+  home.name = "Home";
+  studio.state.focusStack = [home.id];
+  studio.addNavPreset("top-bar");
+  studio.insertSectionSnippet("hero");
+  studio.insertSectionSnippet("features");
+  studio.addHtmlElementAcorn("testimonials", { x: 32, y: 660, width: 896, height: 240, isClick: false });
+  studio.insertSectionSnippet("footer");
+
+  const pricing = studio.createPageAcorn("Pricing", "blank");
+  studio.state.focusStack = [pricing.id];
+  studio.addNavPreset("top-bar");
+  studio.addHtmlElementAcorn("pricing", { x: 32, y: 96, width: 896, height: 300, isClick: false });
+  studio.insertSectionSnippet("faq");
+  studio.insertSectionSnippet("footer");
+
+  studio.createPageAcorn("Contact", "contact");
+  studio.syncAllPagesFromView("normal");
+  return studio.state.project;
+}
+
 async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
-  const defaultProject = createDefaultOakProject("Blank.oak");
-  const sampleProject = parseOakProject(fs.readFileSync(SAMPLE_OAK_PATH, "utf8"));
+  const headCommit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: REPO_ROOT, encoding: "utf8" }).trim();
+  const projects = [
+    { label: "Default Blank Project", project: createDefaultOakProject("Blank.oak") },
+    { label: "Aetheris Abyssal Observatory", project: parseOakProject(fs.readFileSync(SAMPLE_OAK_PATH, "utf8")) },
+    { label: "Artist Portfolio", project: parseOakProject(fs.readFileSync(ARTIST_OAK_PATH, "utf8")) },
+    { label: "Culinary Bistro (3-Page)", project: buildBistroBenchmarkProject() },
+    { label: "Nebula SaaS (3-Page)", project: buildSaasBenchmarkProject() }
+  ];
 
   const chromeVersion = execFileSync(CHROME_PATH, ["--version"], { encoding: "utf8" }).trim();
   const { compileLegacy, cleanup } = await loadLegacyExporter();
 
   let outputEconomy;
   try {
-    outputEconomy = [
-      runOutputEconomyBenchmark(defaultProject, "Default Blank Project", compileLegacy),
-      runOutputEconomyBenchmark(sampleProject, "Aetheris Abyssal Observatory", compileLegacy)
-    ];
+    outputEconomy = projects.map(({ project, label }) => runOutputEconomyBenchmark(project, label, compileLegacy));
   } finally {
     cleanup();
   }
 
-  const boundingBoxParity = [
-    await runBoundingBoxParityBenchmark(defaultProject, "Default Blank Project"),
-    await runBoundingBoxParityBenchmark(sampleProject, "Aetheris Abyssal Observatory")
-  ];
-
-  const lighthouse = [
-    await runLighthouseSuite(defaultProject, "Default Blank Project"),
-    await runLighthouseSuite(sampleProject, "Aetheris Abyssal Observatory")
-  ];
+  const boundingBoxParity = [];
+  const lighthouse = [];
+  for (const { project, label } of projects) {
+    boundingBoxParity.push(await runBoundingBoxParityBenchmark(project, label));
+    lighthouse.push(await runLighthouseSuite(project, label));
+  }
 
   const results = {
     timestamp: new Date().toISOString(),
-    commit: "9e350eb",
+    commit: headCommit,
     baselineCommit: "9e350eb~1",
     environment: {
       nodeVersion: process.version,
       chromeVersion,
-      lighthouseVersion: lighthouse[0]?.mobile?.lighthouseVersion || "unknown"
+      lighthouseVersion: lighthouse.find(l => l.mobile?.lighthouseVersion && l.mobile.lighthouseVersion !== "unknown")?.mobile?.lighthouseVersion || "unknown"
     },
     outputEconomy,
     boundingBoxParity,

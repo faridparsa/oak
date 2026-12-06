@@ -1,6 +1,7 @@
 # Oak Studio & The Oak Compiler
 
 **Author:** Farid Parsa  
+**Live Demo:** [https://faridparsa.github.io/oak/](https://faridparsa.github.io/oak/)  
 **Architecture:** Local-First, Zero-Backend Vanilla ES Modules (HTML5 / CSS / JS)  
 **License:** [MIT](./LICENSE)
 
@@ -39,7 +40,7 @@ scripts/       # Chrome CDP E2E audit (studio-e2e-audit.mjs) & 5-project compile
 
 ## Quick Start
 
-Serve the repository root with any static HTTP server and open `/src/index.html`:
+Try Oak Studio directly in your browser at **[https://faridparsa.github.io/oak/](https://faridparsa.github.io/oak/)**, or serve the repository root locally:
 
 ```bash
 python3 -m http.server 8080
@@ -60,7 +61,3 @@ python3 -m http.server 8080
   ```bash
   node scripts/benchmark-compiler.mjs
   ```
-
-## Technical Paper
-
-Accompanying manuscript: *The Oak Compiler: A Lossless, Multi-Viewport Intermediate Representation for Compiling Freeform-Hybrid Web Canvases to Modern Web Standards* (`paper.tex`, available in the accompanying academic package).

@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Oak Studio — Local-First Visual Web Authoring &amp; Compiler</title>
+  <meta name="description" content="Oak Studio is a local-first, zero-backend visual web authoring tool and three-stage compiler that turns freeform responsive canvases into clean static HTML5, layered CSS, and vanilla JS." />
+  <meta name="keywords" content="Oak Studio, Oak Compiler, visual web authoring, static site compiler, local-first web design, HTML5 CSS compiler, freeform responsive canvas, Acorn model" />
+  <meta name="author" content="Farid Parsa" />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0f172a" />
+  <link rel="canonical" href="https://faridparsa.github.io/oak/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Oak Studio" />
+  <meta property="og:title" content="Oak Studio — Local-First Visual Web Authoring &amp; Compiler" />
+  <meta property="og:description" content="Oak Studio is a local-first, zero-backend visual web authoring tool and three-stage compiler that turns freeform responsive canvases into clean static HTML5, layered CSS, and vanilla JS." />
+  <meta property="og:url" content="https://faridparsa.github.io/oak/" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Oak Studio — Local-First Visual Web Authoring &amp; Compiler" />
+  <meta name="twitter:description" content="Local-first visual web authoring environment and three-stage compiler outputting clean static HTML5, layered CSS, and vanilla JS." />
+  <link rel="stylesheet" href="./styles/studio.css" />
+</head>
+<body>
+  <!-- Row 1: Studio Bar -->
+  <header>
+    <div class="brand-wrap">
+      <div class="logo-dot">o</div>
+      <span class="doc-name">oak Studio</span>
+      <span class="doc-badge" id="doc-name-badge">Untitled.oak</span>
+      <span class="save-badge" id="autosave-badge">Local-First Ready</span>
+      <button class="btn" id="btn-import-oak" title="Import a .oak JSON file">Import .oak</button>
+      <button class="btn" id="btn-export-oak" title="Download project as .oak JSON">Save .oak</button>
+      <input type="file" id="oak-file-input" accept=".oak,.json" style="display:none" />
+    </div>
+
+    <div style="display:flex;align-items:center;gap:6px;">
+      <div class="tm-bar">
+        <button class="tm-pill" id="pill-mobile" data-vp="mobile">Mobile</button>
+        <button class="tm-pill active" id="pill-normal" data-vp="normal">Normal</button>
+        <button class="tm-pill" id="pill-wide" data-vp="wide">Wide</button>
+        <button class="tm-pill" id="pill-xwide" data-vp="xwide">Extra Wide</button>
+      </div>
+      <span class="vp-hint-cue" title="Recommended workflow: 1) Finish Normal view first, 2) Click Sync, 3) Fine-tune Mobile, Wide &amp; Extra Wide">Normal &rarr; Sync &rarr; Adjust</span>
+      <div style="position:relative;display:inline-flex;" id="sync-dropdown-wrap">
+        <button class="btn" id="btn-sync-normal" title="Arrange all Acorns in all PAGES across all VIEWS based on NORMAL VIEW" style="background:#2563eb;border-color:#3b82f6;color:#fff;font-size:10.5px;padding:3px 8px;border-radius:6px 0 0 6px;">Sync</button>
+        <button class="btn" id="btn-sync-menu-toggle" title="More sync options" style="background:#1d4ed8;border-color:#3b82f6;border-left:1px solid rgba(255,255,255,0.25);color:#fff;font-size:10px;padding:3px 6px;border-radius:0 6px 6px 0;">&#9662;</button>
+        <div id="sync-menu" style="display:none;position:absolute;top:100%;right:0;margin-top:4px;background:var(--bg-panel);border:1px solid var(--border-light);border-radius:8px;padding:4px;min-width:170px;box-shadow:0 12px 28px rgba(0,0,0,0.55);z-index:80;">
+          <button class="btn" id="btn-sync-current" title="Arrange all Acorns in all PAGES based on currently selected VIEW" style="width:100%;text-align:left;background:#fef08a;border-color:#eab308;color:#713f12;font-size:11px;padding:5px 8px;">Sync current view</button>
+        </div>
+      </div>
+      <button class="btn" id="btn-preview" title="Open live page preview in a new tab" style="background:#059669;border-color:#10b981;color:#fff;">PREVIEW</button>
+    </div>
+
+    <div class="top-actions">
+      <button id="btn-grid" class="btn active">Grid</button>
+      <button id="btn-snap" class="btn active">Snap</button>
+      <button id="btn-ruler" class="btn">Ruler</button>
+      <button id="btn-responsive-map" class="btn" style="border-color:#8b5cf6;color:#c4b5fd;">Responsive Map</button>
+      <button id="btn-shortcuts" class="btn" title="Keyboard Shortcuts (?)">?</button>
+      <button id="btn-open-export" class="btn primary">Export HTML</button>
+    </div>
+  </header>
+
+  <!-- Row 2: Dynamic Context Options Bar -->
+  <div class="context-bar" id="context-bar"></div>
+
+  <div class="workspace">
+    <!-- 1. Left Tool Dock (all v1.0 HTML elements) -->
+    <nav class="tool-dock" id="tool-dock">
+      <button class="tool-btn active" id="tool-select" title="Move / Select (V) — Shift+Click for multi-select">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 3l14 9-6.5 1.8L9 20z"/>
+        </svg>
+      </button>
+      <button class="tool-btn" id="tool-pan" title="Hand / Move Canvas (H)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8l-1.5-1.5a2 2 0 0 0-2.8 2.8l5 5A4 4 0 0 0 9.5 21H15a5 5 0 0 0 5-5v-5a2 2 0 0 0-4 0"/>
+        </svg>
+      </button>
+      <div class="tool-sep"></div>
+
+      <!-- Navigation Flyout (ordered above Text & Typography) -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-nav" title="Navigation (Top Navbar, Vertical Sidebar, Footer Nav)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6"/>
+            <line x1="3" y1="12" x2="21" y2="12"/>
+            <line x1="3" y1="18" x2="15" y2="18"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
+        <div class="flyout" id="fly-nav">
+          <button data-add-nav="top-bar">Top Navbar</button>
+          <button data-add-nav="sidebar">Vertical Sidebar Nav</button>
+          <button data-add-nav="footer">Footer Nav</button>
+        </div>
+      </div>
+
+      <!-- Interactive Widgets & Light Commerce Flyout (ordered above Text & Typography) -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-widgets" title="Interactive Widgets &amp; Store (Accordion, Before/After, Carousel, Product)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="8" height="8" rx="1.5"/>
+            <rect x="13" y="3" width="8" height="8" rx="1.5"/>
+            <rect x="3" y="13" width="8" height="8" rx="1.5"/>
+            <path d="M17 13v8M13 17h8"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
+        <div class="flyout" id="fly-widgets">
+          <button data-add-el="accordion">Accordion / FAQ</button>
+          <button data-add-el="beforeafter">Before / After Slider</button>
+          <button data-add-el="carousel">Image Carousel</button>
+          <button data-add-el="product">Product Card + Bag</button>
+          <div style="height:1px;background:var(--border);margin:2px 4px;"></div>
+          <button data-add-el="tabs">Tabs Panel</button>
+          <button data-add-el="pricing">Pricing Cards</button>
+          <button data-add-el="testimonials">Testimonials</button>
+          <button data-add-el="countdown">Countdown Timer</button>
+          <button data-add-el="alert">Alert / Toast Banner</button>
+        </div>
+      </div>
+
+      <!-- Pre-Built Section Snippets Flyout -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-sections" title="Pre-Built Page Sections (Hero, Features, FAQ, Footer)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="6" rx="1.5"/><rect x="3" y="12" width="8" height="9" rx="1.5"/><rect x="13" y="12" width="8" height="9" rx="1.5"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
+        <div class="flyout" id="fly-sections">
+          <button data-insert-section="hero">Hero Banner Section</button>
+          <button data-insert-section="features">3-Column Feature Grid</button>
+          <button data-insert-section="faq">FAQ Accordion Section</button>
+          <button data-insert-section="footer">Site Footer Section</button>
+        </div>
+      </div>
+
+      <!-- Typography Flyout -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-text" title="Text &amp; Typography (Heading, Paragraph, Link, List, Quote, Code)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
+        <div class="flyout" id="fly-text">
+          <button data-add-el="heading">Heading &lt;h1&gt; <span>H</span></button>
+          <button data-add-el="text">Paragraph &lt;p&gt; <span>T</span></button>
+          <button data-add-el="navlink">Link &lt;a&gt; <span>A</span></button>
+          <button data-add-el="list">List &lt;ul&gt; <span>&bull;</span></button>
+          <button data-add-el="quote">Quote &lt;blockquote&gt; <span>&ldquo;</span></button>
+          <button data-add-el="code">Code &lt;pre&gt; <span>&lt;/&gt;</span></button>
+        </div>
+      </div>
+
+      <!-- Boxes & Shapes Flyout -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-shapes" title="Boxes, Shapes &amp; SVG Icons (Div, Circle, Divider, Icon SVG)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="16" rx="2"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
+        <div class="flyout" id="fly-shapes">
+          <button data-add-el="shape">Div / Box &lt;div&gt; <span>R</span></button>
+          <button data-add-el="circle">Circle <span>O</span></button>
+          <button data-add-el="line">Divider &lt;hr&gt; <span>L</span></button>
+          <button data-add-el="svg">Icon SVG &lt;svg&gt; <span>S</span></button>
+        </div>
+      </div>
+
+      <!-- Media & Embeds Flyout -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-photos" title="Media (Image, Video, Audio, Iframe)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2"/>
+            <circle cx="8.5" cy="9.5" r="1.5"/>
+            <path d="M21 15l-5-5L5 20"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
+        <div class="flyout" id="fly-photos">
+          <button data-add-el="image">Image &lt;img&gt;</button>
+          <button id="btn-upload-photo">Upload Photo...</button>
+          <button data-add-el="video">Video &lt;video&gt;</button>
+          <button data-add-el="audio">Audio &lt;audio&gt;</button>
+          <button data-add-el="iframe">Embed &lt;iframe&gt;</button>
+        </div>
+      </div>
+
+      <!-- Forms & Inputs Flyout -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-forms" title="Forms &amp; Inputs">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="7" width="18" height="10" rx="2"/><line x1="7" y1="10" x2="7" y2="14"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
+        <div class="flyout" id="fly-forms">
+          <button data-add-el="textbox">Text Input &lt;input&gt;</button>
+          <button data-add-el="email">Email Input</button>
+          <button data-add-el="password">Password Input</button>
+          <button data-add-el="number">Number Input</button>
+          <button data-add-el="textarea">Textarea &lt;textarea&gt;</button>
+          <button data-add-el="checkbox">Checkbox</button>
+          <button data-add-el="radio">Radio Button</button>
+          <button data-add-el="select">Dropdown &lt;select&gt;</button>
+          <button data-add-el="date">Date Picker</button>
+          <button data-add-el="range">Range Slider</button>
+        </div>
+      </div>
+
+      <!-- Buttons Flyout (Variants & Theme Toggle) -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-buttons" title="Buttons &amp; Theme Toggle">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="7" width="18" height="10" rx="4"/><line x1="8" y1="12" x2="16" y2="12"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
+        <div class="flyout" id="fly-buttons">
+          <button data-add-el="button" data-btn-variant="solid">Primary Button (Solid)</button>
+          <button data-add-el="button" data-btn-variant="outline">Outline Button</button>
+          <button data-add-el="button" data-btn-variant="ghost">Ghost / Minimal Button</button>
+          <button data-add-el="button" data-btn-variant="pill">Pill CTA Button</button>
+          <button data-add-el="button" data-btn-variant="icon">Icon + Label Button</button>
+          <button data-add-el="button" data-btn-variant="submit">Form Submit Button</button>
+          <div style="height:1px;background:var(--border);margin:2px 4px;"></div>
+          <button data-add-el="themetoggle">Dark / Light Mode Toggle</button>
+        </div>
+      </div>
+
+      <!-- Table Grid Picker & Theme Flyout -->
+      <div class="tool-wrap">
+        <button class="tool-btn" data-flyout="fly-table" title="Table Grid Picker &amp; Themes">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="4" x2="9" y2="20"/><line x1="15" y1="4" x2="15" y2="20"/>
+          </svg>
+          <span class="tool-corner"></span>
+        </button>
+        <div class="flyout table-flyout" id="fly-table">
+          <div class="tbl-picker-head">
+            <span id="tbl-grid-label">2 &times; 3 Table</span>
+            <select id="tbl-picker-theme" title="Table Theme">
+              <option value="minimal">Clean Minimal</option>
+              <option value="striped">Striped Rows</option>
+              <option value="accent">Header Accent</option>
+              <option value="dark">Dark Slate</option>
+              <option value="bordered">Bordered Classic</option>
+            </select>
+          </div>
+          <div class="tbl-grid-cells" id="tbl-grid-cells"></div>
+        </div>
+      </div>
+
+      <input type="file" id="photo-upload" accept="image/*" style="display:none" />
+
+      <!-- Foreground / Background Swatch + Color Palette & Mixer -->
+      <div class="tool-wrap swatch-wrap">
+        <div class="swatch-box" id="swatch-box" title="Foreground / Background Color &amp; Mixer (Click to open)">
+          <div class="swatch-bg" id="swatch-bg" style="background:#ffffff;"></div>
+          <div class="swatch-fg" id="swatch-fg" style="background:#2563eb;"></div>
+        </div>
+        <div class="flyout color-flyout" id="fly-colors"></div>
+      </div>
+    </nav>
+
+    <!-- 2. Left Acorns, Saved Acorns & History Panel -->
+    <aside class="panel">
+      <div class="panel-tabs">
+        <button class="panel-tab active" id="tab-layers" data-left-tab="layers">Acorns</button>
+        <button class="panel-tab" id="tab-components" data-left-tab="components">Saved Acorns</button>
+        <button class="panel-tab" id="tab-history" data-left-tab="history">History</button>
+      </div>
+
+      <div class="panel-section grow" id="pane-layers">
+        <div class="panel-header">
+          <h3>Acorns</h3>
+          <div style="display:flex;gap:4px;">
+            <button class="btn" id="btn-panel-add-acorn" style="padding:2px 6px;font-size:10px;">+ Acorn</button>
+            <button class="btn" id="btn-panel-group" style="padding:2px 6px;font-size:10px;">+ Group</button>
+          </div>
+        </div>
+        <div id="layer-list"></div>
+      </div>
+
+      <div class="panel-section grow" id="pane-components" style="display:none;">
+        <div class="panel-header">
+          <h3>Saved Acorns</h3>
+          <button class="btn" id="btn-save-component" style="padding:2px 6px;font-size:10px;">+ Save</button>
+        </div>
+        <div id="component-list"></div>
+      </div>
+
+      <div class="panel-section grow" id="pane-history" style="display:none;">
+        <div class="panel-header"><h3>History States</h3></div>
+        <div id="history-list"></div>
+      </div>
+    </aside>
+
+    <!-- 3. Center Dark Canvas & Time-Machine Stack -->
+    <main class="stage-wrap">
+      <div class="zoom-hud">
+        <button id="btn-zoom-out" title="Zoom out">&minus;</button>
+        <button id="zoom-readout" title="Reset to 100%">100%</button>
+        <button id="btn-zoom-in" title="Zoom in">+</button>
+        <button id="btn-zoom-fit" title="Fit to screen">Fit</button>
+      </div>
+
+      <div class="focus-hud">
+        <button class="btn" id="btn-goback">&larr; GO BACK</button>
+        <button class="btn primary" id="btn-focus" disabled>FOCUS &rarr;</button>
+        <button class="btn" id="btn-sync-toggle" style="display:none;">Sync: ON</button>
+        <span id="overflow-alert-badge" class="overflow-alert-badge" style="display:none;" title="Some Acorns extend outside the viewing area"></span>
+        <div class="schema-crumb" id="schema-crumb"></div>
+      </div>
+
+      <div class="sitemap-view" id="sitemap-view"></div>
+
+      <div class="tm-stage" id="tm-stage">
+        <div class="tm-stack" id="tm-stack">
+          <div class="tm-frame-row">
+            <div class="tm-frame-col">
+              <div class="browser-frame device-ipad" id="browser-frame" style="width: 960px;">
+                <div class="device-top-bezel" id="device-top"></div>
+                <div class="canvas-ruler-wrap">
+                  <div class="ruler-corner" id="ruler-corner"></div>
+                  <div class="ruler-top" id="ruler-top"></div>
+                  <div class="ruler-left" id="ruler-left"></div>
+                  <div id="canvas-container" class="scroll-mode">
+                    <div id="canvas" class="grid-on"></div>
+                  </div>
+                </div>
+                <div class="device-bottom-bezel" id="device-bottom"></div>
+              </div>
+              <button id="btn-expand-page" class="expand-mockup-btn">Expand</button>
+            </div>
+
+            <div class="tm-arrows">
+              <button class="tm-arrow-btn" id="btn-cycle-up" title="Cycle wider view">&#9650;</button>
+              <button class="tm-arrow-btn" id="btn-cycle-down" title="Cycle narrower view">&#9660;</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- 4. Right Tabbed Panel: Properties | Navigation (No Quiet Q&A in v1.0) -->
+    <aside class="panel right">
+      <div class="panel-tabs">
+        <button class="panel-tab active" id="rtab-properties" data-right-tab="properties">Properties</button>
+        <button class="panel-tab" id="rtab-navigation" data-right-tab="navigation">Navigation</button>
+      </div>
+      <div class="panel-section grow" id="inspector">
+        <div class="panel-header"><h3>Properties</h3></div>
+        <p style="color:var(--text-dim);margin:0;">Select an Acorn (Shift+Click for multi-select) or press Cmd+V to paste an image.</p>
+      </div>
+      <div class="panel-section grow" id="pane-navigation" style="display:none;"></div>
+    </aside>
+  </div>
+
+  <!-- Export HTML & .zip Modal -->
+  <div class="modal-backdrop" id="export-modal">
+    <div class="modal">
+      <div class="panel-header">
+        <h3>Compiled Static HTML &amp; CSS</h3>
+        <div style="display:flex;gap:6px;">
+          <button class="btn primary" id="btn-download-zip">Download .zip</button>
+          <button class="btn" id="btn-close-export">Close</button>
+        </div>
+      </div>
+      <div id="export-audit-box" style="margin-bottom:8px;"></div>
+      <pre id="html-code"></pre>
+    </div>
+  </div>
+
+  <!-- 4-Viewport Responsive Map Analyzer Modal -->
+  <div class="modal-backdrop" id="map-modal">
+    <div class="modal" style="width:880px;max-height:88vh;display:flex;flex-direction:column;gap:10px;">
+      <div class="panel-header" style="margin-bottom:0;">
+        <h3>4-Viewport Responsive Map &amp; Inferred CSS</h3>
+        <button class="btn" id="btn-close-map">Close</button>
+      </div>
+      <div id="map-summary" style="font-size:11.5px;color:var(--text-muted);"></div>
+      <div id="map-table-wrap" style="overflow:auto;max-height:280px;border:1px solid var(--border);border-radius:8px;background:var(--bg-app);"></div>
+      <pre id="map-css-code" style="margin:0;max-height:220px;"></pre>
+    </div>
+  </div>
+
+  <!-- Sync Confirmation Modal -->
+  <div class="modal-backdrop" id="sync-confirm-modal">
+    <div class="modal" style="width:480px;">
+      <div class="panel-header">
+        <h3 id="sync-confirm-title">Confirm Layout Sync</h3>
+      </div>
+      <div id="sync-confirm-body" class="sync-confirm-body"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button class="btn" id="btn-sync-cancel">Cancel</button>
+        <button class="btn primary" id="btn-sync-confirm">Confirm Sync</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Local-First Offline Image Studio Modal (rendered dynamically) -->
+  <div class="modal-backdrop" id="image-editor-modal"></div>
+
+  <!-- Keyboard Shortcuts Cheat Sheet Modal -->
+  <div class="modal-backdrop" id="shortcuts-modal">
+    <div class="modal" style="width:460px;">
+      <div class="panel-header">
+        <h3>Keyboard Shortcuts</h3>
+        <button class="btn" id="btn-close-shortcuts">Close</button>
+      </div>
+      <div class="shortcuts-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11.5px;">
+        <div><strong>V</strong> &mdash; Select / Move Tool</div>
+        <div><strong>H</strong> &mdash; Hand Pan Canvas</div>
+        <div><strong>Arrows</strong> &mdash; Nudge Acorn 1px</div>
+        <div><strong>Shift + Arrows</strong> &mdash; Nudge Acorn 16px</div>
+        <div><strong>Alt + Drag</strong> &mdash; Bypass 16px Grid Snap</div>
+        <div><strong>Shift + Click</strong> &mdash; Multi-Select Acorns</div>
+        <div><strong>Cmd/Ctrl + D</strong> &mdash; Duplicate Selected</div>
+        <div><strong>Cmd/Ctrl + Z</strong> &mdash; Undo / (+Shift) Redo</div>
+        <div><strong>Cmd/Ctrl + V</strong> &mdash; Paste Image</div>
+        <div><strong>Delete / Backspace</strong> &mdash; Delete Selected</div>
+        <div><strong>Double-Click</strong> &mdash; Inline Text / Rename</div>
+        <div><strong>?</strong> &mdash; Open This Reference</div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

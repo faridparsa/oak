@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Documentation — Oak Studio</title>
+  <meta name="description" content="Complete technical documentation for Oak Studio and the Oak Compiler: recursive Acorn model, responsive overrides, storage, and export pipeline." />
+  <meta name="robots" content="index, follow" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <script>
+    (function () {
+      var saved = localStorage.getItem("oak-site-theme");
+      if (saved === "light" || saved === "dark") {
+        document.documentElement.setAttribute("data-theme", saved);
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#docs-content">Skip to documentation</a>
+  <canvas id="oak-bg-canvas" aria-hidden="true"></canvas>
+
+  <div class="site-shell">
+    <header class="site-header">
+      <div class="container nav-bar">
+        <a class="brand" href="./">
+          <span class="logo-dot" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 32 32" fill="none">
+              <path d="M16 4v3" stroke="#fff" stroke-width="2.4" stroke-linecap="round" />
+              <path d="M8 11c0-2.4 3.6-4 8-4s8 1.6 8 4H8z" fill="#fff" />
+              <path d="M9.5 13h13v4.8c0 4.8-2.9 8.2-6.5 9.8-3.6-1.6-6.5-5-6.5-9.8V13z" stroke="#fff" stroke-width="2.2" stroke-linejoin="round" />
+              <rect x="13" y="15.5" width="6" height="6" rx="1.6" fill="#fff" />
+            </svg>
+          </span>
+          <span>Oak Studio</span>
+        </a>
+
+        <nav class="desktop-nav" aria-label="Primary navigation">
+          <a href="./">Overview</a>
+          <a href="./docs/Parsa_2026_Oak_Studio_and_Compiler.pdf">Paper (PDF)</a>
+          <button type="button" class="theme-btn" data-theme-toggle>Light</button>
+          <a class="btn btn-primary btn-sm" href="./studio/">Open Oak Studio</a>
+        </nav>
+
+        <div class="header-actions">
+          <button type="button" class="menu-btn" id="drawer-open" aria-label="Open navigation menu" aria-controls="mobile-drawer" aria-expanded="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="4" y1="7" x2="20" y2="7" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="4" y1="17" x2="20" y2="17" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div class="drawer-backdrop" id="drawer-backdrop"></div>
+    <aside class="mobile-drawer" id="mobile-drawer" aria-label="Mobile navigation" aria-hidden="true">
+      <div class="drawer-head">
+        <span class="brand">Oak Studio</span>
+        <button type="button" class="drawer-close" id="drawer-close" aria-label="Close navigation menu">&times;</button>
+      </div>
+      <nav class="drawer-links">
+        <a href="./">Overview</a>
+        <a href="./docs/Parsa_2026_Oak_Studio_and_Compiler.pdf">Paper (PDF)</a>
+      </nav>
+      <div class="drawer-footer">
+        <button type="button" class="theme-btn" data-theme-toggle>Light</button>
+        <a class="btn btn-primary" href="./studio/">Open Oak Studio</a>
+      </div>
+    </aside>
+
+    <main class="container">
+      <div class="docs-layout">
+        <aside class="docs-toc" aria-label="Table of contents">
+          <h2>Contents</h2>
+          <ul id="toc-list">
+            <li><a href="#loading">Loading documentation...</a></li>
+          </ul>
+        </aside>
+        <article class="docs-article" id="docs-content">
+          <p id="loading">Loading system documentation...</p>
+        </article>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-row">
+        <span>Oak Studio · Farid Parsa · MIT License</span>
+        <div class="footer-links">
+          <a href="./">Overview</a>
+          <a href="./docs/Parsa_2026_Oak_Studio_and_Compiler.pdf">Paper (PDF)</a>
+          <a href="./studio/">Open Oak Studio</a>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script src="./app.js"></script>
+  <script>
+    (function () {
+      function escapeHtml(str) {
+        return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      }
+
+      function slugify(text) {
+        return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      }
+
+      function inlineFormat(text) {
+        var s = escapeHtml(text);
+        s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+        s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+        s = s.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+        s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function (_, label, url) {
+          var safe = /^(https?:\/\/|\.\/|\/|#)/i.test(url) ? url : "#";
+          return '<a href="' + safe + '">' + label + "</a>";
+        });
+        return s;
+      }
+
+      function renderMarkdown(md) {
+        var lines = md.replace(/\r\n/g, "\n").split("\n");
+        var out = [];
+        var toc = [];
+        var i = 0;
+
+        while (i < lines.length) {
+          var line = lines[i];
+
+          if (/^```/.test(line)) {
+            var code = [];
+            i++;
+            while (i < lines.length && !/^```/.test(lines[i])) {
+              code.push(escapeHtml(lines[i]));
+              i++;
+            }
+            i++;
+            out.push("<pre><code>" + code.join("\n") + "</code></pre>");
+            continue;
+          }
+
+          if (/^---+$/.test(line.trim())) {
+            out.push("<hr />");
+            i++;
+            continue;
+          }
+
+          var hMatch = line.match(/^(#{1,4})\s+(.+)$/);
+          if (hMatch) {
+            var level = hMatch[1].length;
+            var rawTitle = hMatch[2].trim();
+            var id = slugify(rawTitle);
+            out.push("<h" + level + ' id="' + id + '">' + inlineFormat(rawTitle) + "</h" + level + ">");
+            if (level === 2 || level === 3) {
+              toc.push({ level: level, id: id, title: rawTitle.replace(/[*`]/g, "") });
+            }
+            i++;
+            continue;
+          }
+
+          if (/^\|/.test(line.trim()) && i + 1 < lines.length && /^\|[\s:|-]+\|/.test(lines[i + 1].trim())) {
+            var headerCells = line.trim().slice(1, -1).split("|").map(function (c) { return c.trim(); });
+            i += 2;
+            var rows = [];
+            while (i < lines.length && /^\|/.test(lines[i].trim())) {
+              rows.push(lines[i].trim().slice(1, -1).split("|").map(function (c) { return c.trim(); }));
+              i++;
+            }
+            var tbl = ["<table><thead><tr>"];
+            headerCells.forEach(function (c) { tbl.push("<th>" + inlineFormat(c) + "</th>"); });
+            tbl.push("</tr></thead><tbody>");
+            rows.forEach(function (r) {
+              tbl.push("<tr>");
+              r.forEach(function (c) { tbl.push("<td>" + inlineFormat(c) + "</td>"); });
+              tbl.push("</tr>");
+            });
+            tbl.push("</tbody></table>");
+            out.push(tbl.join(""));
+            continue;
+          }
+
+          if (/^>\s?/.test(line)) {
+            var bq = [];
+            while (i < lines.length && /^>\s?/.test(lines[i])) {
+              bq.push(inlineFormat(lines[i].replace(/^>\s?/, "")));
+              i++;
+            }
+            out.push("<blockquote>" + bq.join("<br />") + "</blockquote>");
+            continue;
+          }
+
+          if (/^[-*]\s+/.test(line)) {
+            var ul = ["<ul>"];
+            while (i < lines.length && /^[-*]\s+/.test(lines[i])) {
+              ul.push("<li>" + inlineFormat(lines[i].replace(/^[-*]\s+/, "")) + "</li>");
+              i++;
+            }
+            ul.push("</ul>");
+            out.push(ul.join(""));
+            continue;
+          }
+
+          if (/^\d+\.\s+/.test(line)) {
+            var ol = ["<ol>"];
+            while (i < lines.length && /^\d+\.\s+/.test(lines[i])) {
+              ol.push("<li>" + inlineFormat(lines[i].replace(/^\d+\.\s+/, "")) + "</li>");
+              i++;
+            }
+            ol.push("</ol>");
+            out.push(ol.join(""));
+            continue;
+          }
+
+          if (line.trim() === "") {
+            i++;
+            continue;
+          }
+
+          var para = [];
+          while (
+            i < lines.length &&
+            lines[i].trim() !== "" &&
+            !/^(#{1,4}\s|```|---+$|>\s?|[-*]\s+|\d+\.\s+|\|)/.test(lines[i])
+          ) {
+            para.push(inlineFormat(lines[i].trim()));
+            i++;
+          }
+          out.push("<p>" + para.join(" ") + "</p>");
+        }
+
+        return { html: out.join("\n"), toc: toc };
+      }
+
+      fetch("./docs/OAK_COMPLETE_DOCUMENTATION.md")
+        .then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.text();
+        })
+        .then(function (md) {
+          var parsed = renderMarkdown(md);
+          document.getElementById("docs-content").innerHTML = parsed.html;
+          var tocEl = document.getElementById("toc-list");
+          tocEl.innerHTML = parsed.toc
+            .map(function (item) {
+              var cls = item.level === 3 ? ' class="toc-sub"' : "";
+              return '<li><a' + cls + ' href="#' + item.id + '">' + escapeHtml(item.title) + "</a></li>";
+            })
+            .join("");
+        })
+        .catch(function () {
+          document.getElementById("docs-content").innerHTML =
+            '<p>Unable to load documentation dynamically. <a href="./docs/OAK_COMPLETE_DOCUMENTATION.md">Open raw Markdown file</a>.</p>';
+        });
+    })();
+  </script>
+</body>
+</html>

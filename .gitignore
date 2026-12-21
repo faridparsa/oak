@@ -1,0 +1,38 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Local secrets and environment configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+credentials/
+
+# Internal project management and agent documentation
+AGENTS.md
+project-management/
+docs/*
+!docs/OAK_COMPLETE_DOCUMENTATION.md
+!docs/Parsa_2026_Oak_Studio_and_Compiler.pdf
+
+# Common dependencies and generated output
+node_modules/
+vendor/
+dist/
+build/
+coverage/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Editor and temporary files
+.vscode/
+.idea/
+*.swp
+*.tmp
+*.log

@@ -54,6 +54,7 @@
           <a href="#research">Paper</a>
           <a href="#start">Get started</a>
           <a href="https://github.com/faridparsa/oak">GitHub</a>
+          <button type="button" class="theme-btn acorn-toggle-btn" data-acorn-toggle aria-pressed="false">Inspect Acorn</button>
           <button type="button" class="theme-btn" data-theme-toggle>Light</button>
           <a class="btn btn-primary btn-sm" href="./studio/">Open Oak Studio</a>
         </nav>
@@ -633,6 +634,31 @@ python3 -m http.server 8080</code></pre>
       </div>
     </footer>
   </div>
+
+  <aside class="acorn-inspector" id="acorn-inspector" hidden aria-label="Live Acorn Inspector">
+    <div class="acorn-inspector-head">
+      <div class="acorn-inspector-title">
+        <span class="acorn-badge">ACORN IR</span>
+        <strong>Live Page Inspector</strong>
+      </div>
+      <div class="acorn-inspector-actions">
+        <button type="button" class="acorn-tab active" data-acorn-view="ir">Acorn Tree</button>
+        <button type="button" class="acorn-tab" data-acorn-view="html">Compiled HTML</button>
+        <button type="button" class="acorn-close" id="acorn-inspector-close" aria-label="Exit Acorn Inspector">Exit</button>
+      </div>
+    </div>
+    <div class="acorn-breadcrumb" id="acorn-breadcrumb">Hover or click any block on this page to inspect its recursive Acorn node.</div>
+    <div class="acorn-metrics" id="acorn-metrics">
+      <span>Viewport: <code id="acorn-vp">--</code></span>
+      <span>Bounds: <code id="acorn-bounds">--</code></span>
+      <span>Layout: <code id="acorn-layout">--</code></span>
+      <span>Children: <code id="acorn-children">--</code></span>
+    </div>
+    <pre class="acorn-code" id="acorn-code">{
+  "status": "ready",
+  "hint": "Click any section, card, or header block to lock inspection. Press Esc to exit."
+}</pre>
+  </aside>
 
   <dialog class="lightbox" id="preview-lightbox" aria-labelledby="lightbox-title">
     <div class="lightbox-head">

@@ -25,6 +25,36 @@
   --warn-soft: rgba(245, 158, 11, 0.14);
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
   --max-w: 1080px;
+  --svg-bg: #181a20;
+  --svg-bar: #20232b;
+  --svg-panel: #1d2028;
+  --svg-canvas-frame: #1c1f26;
+  --svg-card: #222630;
+  --svg-card-elev: #232833;
+  --svg-card-alt: #2b303c;
+  --svg-card-mid: #282d38;
+  --svg-card-deep: #242934;
+  --svg-card-input: #252934;
+  --svg-card-head: #2e3340;
+  --svg-card-focus: #2c3240;
+  --svg-card-hero: #2b313e;
+  --svg-sidebar: #1f232c;
+  --svg-border: #3f4654;
+  --svg-border-strong: #475569;
+  --svg-border-subtle: #2e333d;
+  --svg-border-muted: #323846;
+  --svg-border-dashed: #334155;
+  --svg-text: #e5e7eb;
+  --svg-text-sub: #cbd5e1;
+  --svg-text-muted: #94a3b8;
+  --svg-dot: #475569;
+  --svg-wire-muted: #64748b;
+  --svg-accent: #60a5fa;
+  --svg-accent-solid: #3b82f6;
+  --svg-accent-sub: #bfdbfe;
+  --svg-warn: #f59e0b;
+  --svg-warn-text: #fbbf24;
+  --svg-grid: #94a3b8;
 }
 
 :root[data-theme="light"] {
@@ -52,6 +82,36 @@
   --warn: #d97706;
   --warn-soft: rgba(245, 158, 11, 0.12);
   --shadow: 0 18px 44px rgba(15, 23, 42, 0.16);
+  --svg-bg: #f8fafc;
+  --svg-bar: #eef2f6;
+  --svg-panel: #f1f5f9;
+  --svg-canvas-frame: #f1f5f9;
+  --svg-card: #ffffff;
+  --svg-card-elev: #ffffff;
+  --svg-card-alt: #e2e8f0;
+  --svg-card-mid: #e2e8f0;
+  --svg-card-deep: #f1f5f9;
+  --svg-card-input: #ffffff;
+  --svg-card-head: #e2e8f0;
+  --svg-card-focus: #f1f5f9;
+  --svg-card-hero: #eff6ff;
+  --svg-sidebar: #f1f5f9;
+  --svg-border: #cbd5e1;
+  --svg-border-strong: #94a3b8;
+  --svg-border-subtle: #cbd5e1;
+  --svg-border-muted: #cbd5e1;
+  --svg-border-dashed: #94a3b8;
+  --svg-text: #0f172a;
+  --svg-text-sub: #334155;
+  --svg-text-muted: #64748b;
+  --svg-dot: #94a3b8;
+  --svg-wire-muted: #64748b;
+  --svg-accent: #2563eb;
+  --svg-accent-solid: #2563eb;
+  --svg-accent-sub: #1d4ed8;
+  --svg-warn: #d97706;
+  --svg-warn-text: #b45309;
+  --svg-grid: #64748b;
 }
 
 *,
